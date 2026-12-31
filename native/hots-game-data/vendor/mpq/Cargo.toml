@@ -1,0 +1,19 @@
+# Vendored copy of mpq 0.8.1 (crates.io, MIT/Apache-2.0, https://github.com/msierks/mpq-rust).
+# Local change: Archive::open_file probes the hash table like the engine's lookup 0x1ed3a00
+# (wraps past the end of the table, skips deleted entries, stops at an empty slot, neutral locale).
+[package]
+edition = "2018"
+name = "mpq"
+version = "0.8.1"
+license = "MIT/Apache-2.0"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+adler32 = "1.0"
+byteorder = "1.0"
+bzip2-rs = "0.1.2"
+flate2 = "1.0.27"
+implode = "0.1"

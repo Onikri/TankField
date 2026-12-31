@@ -1,0 +1,17 @@
+[package]
+name = "hots-import"
+version = "0.1.42"
+edition.workspace = true
+license.workspace = true
+description = "HOTS semantic importers into Tank Field engine IR"
+
+[dependencies]
+engine-assets = { path = "../engine-assets", version = "=0.1.42" }
+hots-formats = { path = "../hots-formats" }
+thiserror = "2.0"
+glam = "0.30"
+miniz_oxide = "0.8"
+
+[dev-dependencies]
+naga = { version = "=27.0.3", features = ["wgsl-in"] }
+hots-game-data = { path = "../hots-game-data" }

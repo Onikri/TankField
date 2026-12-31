@@ -1,0 +1,206 @@
+# [сессия sim-host, 2026-12-03] Engine functions (Base98785 RVAs, function entries) whose own code is ported into
+# engine/hots-replay-core: the map the whole-frame call tree is checked against (decomp/scripts/full_trace_tree.py
+# --ported). "skeleton" / "partial": the body's order is ported, parts stay behind host traits.
+983100  # tick.rs: game step (skeleton)
+985a40  # sync_checksum.rs: step word of the sync record
+132cc20 # sync_checksum.rs: fold
+131a420 # sync_checksum.rs: client chain
+2d7b20  # sync_checksum.rs: crc bytes
+2d7cd0  # sync_checksum.rs: crc words
+ac0c90  # trigger_logic.rs: CTrigger::Logic (skeleton)
+ac0160  # trigger_logic.rs: per-event dispatch
+ac0540  # trigger_logic.rs: trigger run (skeleton)
+b816f0  # engine_mover.rs: ground mover
+1f1cf40 # random.rs: stream step
+1f1d780 # random.rs: seed
+b61e60  # random.rs: stream lookup
+b61e90  # random.rs: game seeding
+1f1d4e0 # random.rs: RandomFixed
+2067bc0 # random.rs / galaxy_natives.rs: RandomInt
+30c1e0  # engine_math.rs: square root
+30d980  # engine_math.rs: sine
+30d620  # engine_math.rs: arctangent
+204dd40 # galaxy_natives.rs: UnitCreate
+20bce70 # galaxy_natives.rs: PlayerCreateEffectPoint
+2055d80 # galaxy_natives.rs: UnitSetOwner
+204dfc0 # galaxy_natives.rs: UnitCreateEffectUnitWithSource
+b2f150  # effect_run.rs: effect run
+b2e8a0  # effect_run.rs: nesting guard
+c3c510  # effect_apply_behavior.rs: CEffectApplyBehavior execute
+a57760  # effect_apply_behavior.rs: behavior add
+a57060  # effect_apply_behavior.rs: behavior attach
+a582c0  # effect_apply_behavior.rs: behavior search
+a963d0  # effect_apply_behavior.rs: behavior search on a unit (thunk)
+c1adf0  # behavior_buff.rs: buff stack creation (partial: up to the duration)
+1f22b70 # behavior_buff.rs: random range (RandomFixed instructions)
+999550  # unit_pass.rs: unit pass (five walks; calls behind the host)
+9aa2c0  # unit_grid.rs: grid move (partial: the element 0x9a8520 comes from the game)
+9a89c0  # unit_grid.rs: element CRC
+9a8880  # unit_grid.rs: cell bucket with room
+9a8fa0  # unit_grid.rs: grid insert
+9a9620  # unit_grid.rs: grid remove
+9a9710  # unit_grid.rs: big list remove
+9a9810  # unit_grid.rs: cell remove
+9aa0c0  # unit_grid.rs: grid update
+99a190  # unit_grid.rs: unit list relink
+990900  # unit_grid.rs: unit list push front
+9e2290  # protection stub, not engine behaviour: calls the continuation of a split function (0x999550 after 0x1a28750)
+999160  # unit_update.rs: unit update (own code; the calls behind the host)
+9b6860  # unit_components.rs: components step
+9b5c70  # unit_components.rs: components step inner (partial: up to its first exits, the body was not run in the window)
+aa6420  # unit_components.rs: active abilities walk (vt+0xb0 each)
+b927f0  # unit_weapons.rs: attack ability tick
+bbce50  # unit_weapons.rs: weapons tick (phase 1 checked; phases 2 and 3 not run in the window)
+c888d0  # weapon_tick.rs: weapon tick (weapon vt+0x60)
+c88740  # weapon_tick.rs: attack step
+c884e0  # weapon_tick.rs: weapon state 4
+c886b0  # weapon_tick.rs: stop event
+c88670  # weapon_tick.rs: weapon refresh
+c88380  # weapon_tick.rs: busy (vt+0x90, no calls)
+c87480  # weapon_tick.rs: weapon search (the period warnings 0x280e60.. behind the host, not run in the window)
+bdeff0  # weapon_tick.rs: chance roll (bit 14, stream 0xe)
+bdc9e0  # weapon_fire.rs: weapon fire (effect context, effect run)
+bdcf50  # weapon_fire.rs: context tag
+bdc900  # weapon_fire.rs: record behaviors before / after the effect run
+b25b40  # effect_classes.rs: CEffectAbortMissile execute wrapper (class 3)
+b25ac0  # effect_classes.rs: CEffectAbortChannelOrders execute wrapper (class 4)
+b25bc0  # effect_classes.rs: CEffectAddTrackedUnit execute wrapper (class 5)
+b25f40  # effect_classes.rs: CEffectClearTrackedUnits execute wrapper (class 6)
+b26ac0  # effect_classes.rs: CEffectRemoveTrackedUnit execute wrapper (class 7)
+b25c40  # effect_classes.rs: CEffectApplyBehavior execute wrapper (class 8)
+b25cc0  # effect_classes.rs: CEffectApplyForce execute wrapper (class 9)
+b25d40  # effect_classes.rs: CEffectApplyKinetic execute wrapper (class 10)
+b25e40  # effect_classes.rs: CEffectCancelOrder execute wrapper (class 11)
+b25fc0  # effect_classes.rs: CEffectCreateHealer execute wrapper (class 12)
+b26040  # effect_classes.rs: CEffectCreatePersistent execute wrapper (class 13)
+b260c0  # effect_classes.rs: CEffectCreateUnit execute wrapper (class 14)
+b26140  # effect_classes.rs: CEffectDamage execute wrapper (class 15)
+b261c0  # effect_classes.rs: CEffectDestroyHealer execute wrapper (class 16)
+b26240  # effect_classes.rs: CEffectDestroyPersistent execute wrapper (class 17)
+b262c0  # effect_classes.rs: CEffectEnumArea execute wrapper (class 18)
+b263c0  # effect_classes.rs: CEffectEnumTrackedUnits execute wrapper (class 19)
+b26340  # effect_classes.rs: CEffectEnumMagazine execute wrapper (class 20)
+b26440  # effect_classes.rs: CEffectEnumTransport execute wrapper (class 21)
+b264c0  # effect_classes.rs: CEffectIssueOrder execute wrapper (class 22)
+b26540  # effect_classes.rs: CEffectLaunchMissile execute wrapper (class 23)
+b265c0  # effect_classes.rs: CEffectLaunchMissileAdvanced execute wrapper (class 24)
+b26640  # effect_classes.rs: CEffectModifyBehaviorBuffDuration execute wrapper (class 25)
+b26740  # effect_classes.rs: CEffectModifyPlayer execute wrapper (class 26)
+b266c0  # effect_classes.rs: CEffectModifyCatalogNumeric execute wrapper (class 27)
+b26840  # effect_classes.rs: CEffectModifyUnit execute wrapper (class 28)
+b268c0  # effect_classes.rs: CEffectRedirectMissile execute wrapper (class 29)
+b26940  # effect_classes.rs: CEffectReleaseMagazine execute wrapper (class 30)
+b269c0  # effect_classes.rs: CEffectRemoveBehavior execute wrapper (class 31)
+b26a40  # effect_classes.rs: CEffectRemoveKinetic execute wrapper (class 32)
+b26b40  # effect_classes.rs: CEffectReturnMagazine execute wrapper (class 33)
+b26bc0  # effect_classes.rs: CEffectSet execute wrapper (class 34)
+b26c40  # effect_classes.rs: CEffectSwitch execute wrapper (class 35)
+b26cc0  # effect_classes.rs: CEffectTeleport execute wrapper (class 36)
+b26d40  # effect_classes.rs: CEffectTransferBehavior execute wrapper (class 37)
+b26dc0  # effect_classes.rs: CEffectUseCalldown execute wrapper (class 38)
+b26e40  # effect_classes.rs: CEffectUseMagazine execute wrapper (class 39)
+b267c0  # effect_classes.rs: CEffectModifyTokenCount execute wrapper (class 40)
+b25dc0  # effect_classes.rs: CEffectApplyOffset execute wrapper (class 41)
+b25ec0  # effect_classes.rs: CEffectCancelTargeting execute wrapper (class 42)
+c52a40  # effect_classes.rs: CEffectSet
+c52ed0  # effect_classes.rs: CEffectSwitch
+c45ff0  # effect_classes.rs: CEffectEnumArea
+c45da0  # effect_classes.rs: EnumArea's units per area
+c45be0  # effect_classes.rs: EnumArea's effect on one unit
+c4b620  # effect_classes.rs: CEffectLaunchMissile
+b563d0  # effect_classes.rs: CEffectCreatePersistent
+b56130  # effect_classes.rs: new persistent (pool, list)
+c50b40  # effect_classes.rs: CEffectModifyTokenCount
+c3c9f0  # effect_classes.rs: CEffectRemoveBehavior
+c315b0  # effect_classes.rs: CEffectEnumTrackedUnits
+c310d0  # effect_classes.rs: CEffectAddTrackedUnit
+c31340  # effect_classes.rs: CEffectClearTrackedUnits
+c41270  # effect_classes.rs: CEffectDamage
+c51c70  # effect_classes.rs: CEffectIssueOrder
+b56470  # effect_classes.rs: CEffectDestroyPersistent
+b561e0  # effect_classes.rs: persistents destroyed around a point
+c3e0e0  # effect_classes.rs: CEffectCreateUnit (0xc3e890, the placement on its page, behind the host)
+c4c400  # unit_create.rs: missile launch
+996c50  # unit_create.rs: unit made
+9b3d10  # unit_create.rs: unit actor, RNG stream 12 (actor transform 0x991190..0x1abe6d0 behind the host)
+9badb0  # unit_create.rs: unit init (point hash, RandomFixed facing of stream 12)
+c19650  # buff_refresh.rs: CBehaviorBuff refresh (0xc19bd0 on its page)
+c157f0  # buff_refresh.rs: CBehaviorBuff start
+a96180  # behavior_effect.rs: behavior effect run (0xb2f150 in a context of the behavior)
+c16f60  # behavior_effect.rs: 0xa955e0, the catalog object's +0x2c0 effect in the stack's context
+c1b620  # buff_stack_end.rs: CBehaviorBuff stack end (counts lowered, effects +0x2b8/+0x2a0)
+a8ed90  # entry_list.rs: walk of the 0x170-byte entries at 0x364f210
+a8d710  # entry_list.rs: entry check (16 kinds, jump table 0xa8dd78), 0xa90e60 on a pass
+a90e60  # entry_list.rs: entry pass (condition emptied, pass stack, 0x1ff4860 -> 0xa8e930)
+204ee00 # galaxy_natives.rs: effect on unit (effect_on_unit), checked on the full-trace fixtures
+1ff94e0 # galaxy_vm.rs: the Galaxy interpreter (143 opcodes, native stubs), checked on its own runs (galaxy_vm_trace_check)
+1ff9020 # galaxy_vm_entry.rs: a waiting thread resumed
+1ff90f0 # galaxy_vm_entry.rs: a script function called with arguments (signature, stack, locals)
+1ff22e0 # galaxy_vm_entry.rs: the variadic call
+1ff4ab0 # galaxy_vm_entry.rs: a script function called on a thread (?(??))
+1ff4860 # galaxy_vm_entry.rs: a thread resumed as the script thread
+20dd470 # trigger_send.rs: native: a named trigger event from a string handle
+bfb7a0  # trigger_send.rs: named event made and dispatched (tail call of 0xac14c0)
+bfb130  # trigger_send.rs: event of type 4 with the interned name
+ac14c0  # trigger_send.rs: event dispatch under the nesting guard (0xac0160)
+992580  # unit_free.rs: unit taken off (grid remove 0x9a9620, pool lists, tag raised)
+9a8520  # grid_element.rs: grid element of a unit (position by the launch kind, radius, word 0 bits)
+978e70  # unit_timer.rs: timer with a weighted pick (RandomFixed / step of stream 12)
+a5a570  # unit_behaviors.rs: behaviors pass (virtual +0x130 when due, +0x90 for all, taken off on +0x78 bit 1)
+c1c7a0  # buff_update.rs: CBehaviorBuff virtual +0x130 (stacks: period effect +0x278, +0x1888 part, end +0x2b0 and 0xc1b620)
+b57a70  # persistent.rs: persistent start (three streams of RNG stream 7, targets, search, start event, first period)
+b581f0  # persistent.rs: period chain (periods over: expire; else next period length and the +0xf8 effect)
+b583f0  # persistent.rs: period chain (periods run while the time left is not positive)
+b56620  # persistent.rs: period effect of the state (+0x80/+0x108../+0x98/+0xa0/+0xc0, offset, instance, 0xb2f150)
+b586b0  # persistent.rs: persistent step (targets, ended / over tests, countdown, period end)
+b58510  # persistent.rs: persistent over (expire / final effect, done)
+b58a50  # persistent.rs: pass over all persistents (step, finish, unlink, free)
+b56100  # persistent.rs: more periods to run
+b581b0  # persistent.rs: list link walk
+c1bb60  # buff_stack_state.rs: CBehaviorBuff stack states (counts, 0xc16f60 / 0xc16eb0 / 0xc1b620, count events)
+c1bef0  # buff_stack_state.rs: stack state (over / off / on: tracked units, +0x1e8 / +0x1d0 conditions)
+c1b4e0  # buff_stack_state.rs: stacks iterator
+a59030  # behavior_remove.rs: behaviors taken off (count by virtual +0xe0, virtual +0x88 on each taken)
+c19a00  # behavior_remove.rs: CBehaviorBuff virtual +0x88 (stacks ended by 0xc1b620, up to the count)
+c30250  # tracked_units.rs: effect +0x148 on each tracked unit that passes the filter
+b76f60  # angle_turn.rs: angle turn pass over the unit's turning objects
+c227d0  # angle_turn.rs: angle turn step (arc clamp, rate-limited turn of +0x40)
+c21cc0  # angle_turn.rs: wanted angle (record kinds; timer 0x978e70 pick, side by RNG stream 12)
+b7ff30  # move_target.rs: unit move target (mover virtual +0x60, or own target points and hashes)
+c67fe0  # move_target.rs: mover target (points, height, name check below the ground)
+c675f0  # move_target.rs: mover step (ground height, arc kinds, facing from axes)
+c6f2a0  # move_target.rs: arc plan (height drawn by 0xc8c2e0, stream 10)
+c8c2e0  # move_target.rs: RandomFixed(min, min + span) of a stream
+b7e790  # unit_object_1c8.rs: unit object +0x1c8 start (made / renewed, launched with a mover; log lines)
+b3ca40  # unit_object_1c8.rs: unit object launch (made object, unit placed, 0xb3b9c0, virtual +0 begin)
+b3cda0  # unit_object_1c8.rs: unit object begin (targets, ground height, facing, move target, near / far step)
+c39ae0  # behavior_value.rs: value behavior +0x168 (event 0 of its source sets the value)
+c39ed0  # behavior_value.rs: value set (clamped; events 0xe/0xd, thresholds, steps, queue)
+a58ab0  # behavior_value.rs: event to a holder's behaviors (7/8 by priority)
+a58440  # behavior_value.rs: list push (16-byte entry)
+c39670  # behavior_value.rs: value behavior queue flush
+c38f40  # behavior_value.rs: value behavior queue item (effect, message)
+9b8a00  # behavior_value.rs: event 0xd's +8 (its unit set: 0xaa8800 each, freed)
+a57ad0  # behavior_adds.rs: behavior add with an instance of its own (caster, unit; 0xa57760)
+2049310  # behavior_adds.rs: behavior add by name, count times
+a40340  # behavior_adds.rs: catalog behaviors change (link table, removes 0xa57c80, adds 0xa57ad0)
+205dfd0  # unit_create_native.rs: UnitCreate implementation (group, parameters, messages, units by 0x996c50)
+b3dfb0  # unit_object_step.rs: unit object step (timer, repeated effect, +0x50 / +0x60, end)
+b3d7d0  # unit_object_step.rs: repeated effect +0x120 while the timer is not above 0
+b3e030  # unit_object_step.rs: object +0x50 check (+0x10, unit +0xa3 table, tail +0x58)
+b3af10  # unit_object_step.rs: object +0x58 effect +0xf8 at the target
+b3de70  # unit_object_step.rs: object +0x60 finish (event +0x158)
+b3b280  # unit_object_step.rs: object end (+0x48, effect +0x100)
+b3b3c0  # unit_object_step.rs: object +0x48 stop (point, event 13, flags, unit order)
+b3b9c0  # unit_object_step.rs: effect run with the unit as caster and a target
+b3b870  # unit_object_step.rs: unit event instance (+0x192, 0xaa90f0)
+996ac0  # unit_move_step.rs: unit pass movement (step 0xb80b60 or the mover, value +0x29c to the actor)
+b80b60  # unit_move_step.rs: unit movement step (mover +0x50, link kinds 0xb816f0/0xb849c0, slow down, push apart)
+9b4a00  # unit_move_step.rs: actor value (0x1abe680 on +0x210)
+1abe680 # unit_move_step.rs: actor value set (+0x2f0 = value / 4096, +0x2f4, +0x2fc)
+c68570  # mover_tick.rs: mover object step (first step: rings, tracks, two draws of stream 10 per record; time walk)
+a8e190  # entry_run.rs: entry run (state 0x1ff4ab0 on the pass stack, passing entry resumed)
+a8e930  # entry_run.rs: entry run end (value, flags +0x20, freed or queued)
+a8e6d0  # entry_run.rs: three values (0x987b60, 0x978f50, 0x1ce5d50)
+a8e020  # entry_run.rs: entry freed (state, objects, lists, index raised, relinked)
+a8e870  # entry_run.rs: pointer pushed on a growing array

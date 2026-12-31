@@ -1,0 +1,19 @@
+[package]
+name = "hots-game-data"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Zero-extraction streaming access to an installed Heroes of the Storm build"
+
+[features]
+# a program for other computers: nothing is looked for in the folder it was built in
+standalone = []
+
+[dependencies]
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+mpq = { path = "vendor/mpq" } # mpq 0.8.1 + engine hash lookup 0x1ed3a00
+roxmltree = "0.20"
+sha2 = "0.10"
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk = "0.9"

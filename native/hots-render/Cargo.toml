@@ -1,0 +1,10 @@
+[package]
+name = "hots-render"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Native GPU asset and scene runtime for Tank Field"
+
+[dependencies]
+thiserror = "2.0"
+

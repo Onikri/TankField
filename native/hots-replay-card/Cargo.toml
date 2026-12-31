@@ -1,0 +1,17 @@
+[package]
+name = "hots-replay-card"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "What one .StormReplay file tells about its match (players, heroes, result, numbers) and where the game keeps its replays"
+
+[dependencies]
+hots-formats = { path = "../hots-formats" }
+hots-game-data = { path = "../hots-game-data" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[target.'cfg(windows)'.dependencies]
+# the version the client has: the user's Documents folder, wherever Windows keeps it now
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }

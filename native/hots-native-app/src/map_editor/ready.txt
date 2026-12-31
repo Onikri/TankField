@@ -1,0 +1,388 @@
+# Заготовки, которые есть с самого начала. Пишется так:
+#   = Раздел | Название | О чём
+#   МОДЕЛЬ:ВАРИАНТ x y поворот [xРАЗМЕР] [на]      «на»: стоит на том, что под ним
+#   кольцо МОДЕЛЬ:ВАРИАНТ x y частей_вширь частей_вглубь [ворота]   ограда по прямоугольнику, ворота: сколько частей пропустить с юга
+#   ряд МОДЕЛЬ:ВАРИАНТ x y поворот частей
+#   войско ИМЯ сторона x y поворот [json роли]; лагерь ВИД x y поворот; правило json, в нём «$1»: первая вещь заготовки
+# «~»: Storm_Doodad_KingsCrest_, «^»: Storm_Doodad_Luxoria_, «*»: Storm_Doodad_. Поворот 270: лицом к зрителю.
+
+= Дворы | Хутор | Дом, ограда, телега с сеном, дрова
+~RavenCourt_House:6 0 4 270
+~Shack:0 7.5 4 270
+~RavenCourt_Tree:1 -7.5 5.5 270
+~Cart:3 -6 -2.5 300
+~RavenCourt_Haybale:0 -5.6 -1.9 310 на
+~WoodPiles:0 4.2 0.4 270
+~WoodPiles:1 4.4 2.2 280
+~MilkCan:0 1.6 0.6 270
+~MilkCan:1 2.4 1 250
+~Pumpkins:0 -2.6 0.2 270
+~Pumpkins:3 -3.4 0.6 200
+~Pumpkins:5 -2.9 -0.6 120
+~Barrel:0 9.6 1.2 270
+~Barrel:2 9.9 0.4 200
+~Scarecrow:0 6.6 -3.4 270
+~Harvest:0 5 -4 270
+~Harvest:2 8.2 -4 270
+кольцо ~Fence_Wood_Short:0 1 1 4 3 1
+
+= Дворы | Кузница | Навес, горн, стойки с оружием
+~Warehouse:0 0 3.6 270
+~SmithyTools:0 -4.6 0.6 290
+~SmithyTools:1 -1.9 -0.8 270
+~SmithyTools:2 -0.4 -1.2 250
+~Weaponracks:0 2.4 -0.4 270
+~Weaponracks:2 5 0.2 270
+~ToolRack:0 5.4 2.6 180
+~Crates_Armory:0 5 -2.4 250
+~BarrelOld:0 -6 -1.4 270
+~AmmoStacks:0 2.8 -2.8 270
+~WoodPiles:2 -6 3.4 200
+~Lamp:1 -4.6 -3.2 270
+
+= Дворы | Рынок | Прилавки вокруг площади
+~Bazaar:3 -6 4.5 270
+~Bazaar:5 0 5.4 270
+~Bazaar:4 6 4.5 270
+~Bazaar:1 -7.6 -1 0
+~Bazaar:6 7.6 -1 180
+~Cart:1 -3.4 -4.6 200
+~Crates:4 -9.4 3 270
+~Crates:0 -4 2 250
+~Crates:0 -4 2 280 на
+~BarrelGroup:0 3.2 3 270
+~BarrelGroup:5 9.8 2.4 300
+~FishBarrels:0 2.6 1.6 270
+~Pumpkins:1 -2.2 2.6 270
+~Pumpkins:4 -1.4 2.2 200
+~StreetLamp:0 0 0 270
+~Peasant_Vendor:0 -6 2.4 270
+~Peasant_Vendor:1 6 2.4 250
+~Peasant_Male:3 1.6 -2 120
+~Noble_Female:0 -1.6 -1.8 60
+
+= Дворы | Амбар и сено | Склад, рулоны, силосная башня
+~Warehouse:2 -3 3 270
+~Silo:0 3.4 4 270
+~Silo:1 6 3.4 270
+~RavenCourt_HayRoll:0 3 -0.4 270
+~RavenCourt_HayRoll:1 5.6 -0.8 300
+~HayBales:0 -5.4 -2 270
+~HayBales:1 -4.2 -2 270
+~HayBales:2 -4.8 -2 270 на
+~HayBundles:0 -2 -1.8 250
+~HayBundles:2 -0.6 -2.4 300
+~Wagon:0 1 -3.8 320
+~ToolRack:0 -7 1.6 0
+~WheelBarrow:0 7.6 0.6 220
+
+= Дворы | Чайный уголок | Столик с посудой, скамьи, цветы
+~TeaTable:0 0 0 270
+~Bench:0 0 2.6 270
+~Bench:1 -2.8 0 0
+~Bench:0 2.8 0 180
+~Flowerbed:0 -3 3 270
+~Flowerbed:1 3 3 270
+~FlowerPots:0 -1.8 2.8 270
+~FlowerPots:2 1.8 2.8 270
+~Gardens_Tree:2 -5 3.4 270
+~Lamp:0 4.8 1 270
+~Noble_Male:0 -1.5 -1.7 70
+~Noble_Female:2 1.5 -1.7 110
+
+= Дворы | Стол путника | Бочка-стол, бутылки, ящики
+~BarrelLarge:0 0 0 270
+~Bottles:0 -0.3 0.2 270 на
+~Bottles:1 0.2 0.3 200 на
+~Bottles:2 0.25 -0.2 120 на
+~Crates:0 -1.8 -0.4 280
+~Crates:1 1.8 -0.2 260
+~Barrel:1 0.4 -1.9 270
+~Campfire:0 -4 -1 270
+~Peasant_Male:1 -1.8 1.4 300
+
+= Застава | Частокол с вышками | Высокий забор, вышки по углам, палатка
+кольцо ~Fence_Wood_Tall:0 0 0 3 2 1
+~RavenCourt_WatchTowerPillar:0 -10.4 7.4 270
+~RavenCourt_WatchTowerPillar:0 10.4 7.4 270
+~RavenCourt_WatchTowerPillar:0 -10.4 -7.4 270
+~RavenCourt_WatchTowerPillar:0 10.4 -7.4 270
+~Tent:1 -4.4 2.6 270
+~Tent:0 3 3.4 270
+~Campfire:1 0 -1.4 270
+~Weaponracks:1 6.8 1.6 180
+~Crates:4 6.4 -2.6 270
+~ArrowTarget:0 -6.6 -2.4 0
+~Cannon:0 -3.4 -7.4 270
+~Cannon:0 3.4 -7.4 270
+~Banner:0 -2.2 -5.4 270
+~Banner:0 2.2 -5.4 270
+
+= Застава | Каменный двор | Каменная стена, колокольня и пушки
+кольцо ~Fence_Stone:3 0 0 3 2 1
+~BellTower:1 0 5 270
+~Cannons_Medium:0 -5.6 -4.2 270
+~Cannons_Medium:0 5.6 -4.2 270
+~AmmoStacks:1 -7.4 -2 270
+~AmmoStacks:2 7.4 -2 270
+~Crates_Armory:1 -5 2.6 270
+~Weaponracks:4 5 2.6 270
+~LionStatue:0 -3.6 -8.6 270
+~LionStatue:0 3.6 -8.6 270
+
+= Застава | Полевой лагерь | Палатки вокруг костра
+~Campfire:0 0 0 270
+~Tent:0 -5 3 315
+~Tent:3 0 5.4 270
+~Tent:6 5 3 225
+~Stump:0 -1.8 -1.2 270
+~Stump:2 1.8 -1.4 270
+~Stump:3 0 -2.2 270
+~Weaponracks:0 -6 -1.4 0
+~Crates:2 6.4 -1 200
+~BarrelGroup:2 4.4 -2.8 270
+~Banners_Ravencourt:0 -2.8 6.4 270
+~Banners_Ravencourt:0 2.8 6.4 270
+~Male_Guards:0 -3.8 -3 250
+
+= Сады | Площадь с фонтаном | Фонтан, бордюр, скамьи, фонари
+~Fountain:0 0 0 270
+~Bench:0 0 6.2 270
+~Bench:0 0 -6.2 90
+~Bench:1 -6.2 0 0
+~Bench:1 6.2 0 180
+~StreetLamp:0 -5.4 5.4 315
+~StreetLamp:0 5.4 5.4 225
+~StreetLamp:0 -5.4 -5.4 45
+~StreetLamp:0 5.4 -5.4 135
+~Flowerbed:0 -3.2 6 270
+~Flowerbed:0 3.2 6 270
+~Flowerbed:1 -3.2 -6 90
+~Flowerbed:1 3.2 -6 90
+~Gardens_Tree:0 -8.4 8.4 270
+~Gardens_Tree:1 8.4 8.4 270
+~Gardens_Tree:3 -8.4 -8.4 270
+~Gardens_Tree:4 8.4 -8.4 270
+
+= Сады | Зелёный двор | Изгороди, статуя, цветы
+~Gardens_Statue:0 0 1 270
+~GardenHedges:8 -5.4 1 270
+~GardenHedges:8 5.4 1 270
+~GardenHedges:8 0 6 0
+~GardenHedges:20 -5.4 5.6 270
+~GardenHedges:20 5.4 5.6 270
+~GardenHedges:20 -5.4 -3.6 270
+~GardenHedges:20 5.4 -3.6 270
+~Flowers:0 -2.8 -1.8 270
+~Flowers:3 -1.4 -2.4 200
+~Flowers:5 1.4 -2.4 160
+~Flowers:1 2.8 -1.8 270
+~Bench:0 -3 3.6 270
+~Bench:0 3 3.6 270
+
+= Сады | Теплица | Теплица, грядки, садовый забор
+~GreenHouse:0 0 2.6 270
+~SoilSack:0 -3.2 0 270
+~SoilSack:1 -3.9 0.8 200
+~GardenTools:0 3 0.4 270
+~GardenTools:1 3.6 1 270
+~FlowerPots:0 -1.6 -0.8 270
+~FlowerPots:1 -0.8 -0.9 200
+~FlowerPots:3 0.9 -0.9 270
+~WheelBarrow:0 4.6 -1.2 230
+~Flowerbed:2 -4 -2.6 270
+~Flowerbed:0 -1.4 -2.6 270
+~Flowerbed:1 1.2 -2.6 270
+~GardenBush:0 5.8 3.6 270
+~GardenBush:3 -5.6 4 270
+
+= Погост | Старое кладбище | Железная ограда, могилы, свечи
+кольцо ~Fence_Iron:4 0 0 4 3 1
+~TombStones:0 -5 2.6 270
+~TombStones:1 -1.8 2.9 270
+~TombStones:2 1.6 2.6 270
+~TombStones:3 5 2.8 270
+~TombStones:4 -5 -1.4 270
+~TombStones:5 4.8 -1.4 270
+~Candles:0 -5 1 270
+~Candles:2 1.6 1 270
+~CoffinsWooden:0 -2 -1.6 300
+~Tree_Gnarled:0 10.6 3 270
+~SkullPiles_Mine:0 2.2 -2.6 270
+~Weeds:2 -3.4 -3.4 270
+~Weeds:5 6.4 0.6 270
+
+= Погост | Склеп | Мавзолей, статуи воронов, факелы
+~Mausoleum:0 0 2 270
+~RavenStatue:0 -3.6 -0.6 270
+~RavenStatue:0 3.6 -0.6 270
+~Candles:0 -1.4 -1.8 270
+~Candles:1 1.4 -1.8 270
+~TombStones:1 -5.6 2.4 270
+~TombStones:5 5.6 2.4 270
+~Tree_Gnarled:0 -7.4 5 270
+ряд ~Fence_Iron:4 -6 5.6 0 3
+
+= Шахта | Устье шахты | Рудник, рельсы, вагонетки, крепь
+~GoldMine:0 0 6 270
+ряд ~MineTracks:1 0 2.4 270 3
+~MineCart:0 0 -2 270
+~MineCart:1 3.4 -4 200
+~MineSupportBeam:0 -2.2 1.6 270
+~MineSupportBeam:0 2.2 1.6 270
+~MineLantern:0 -3.4 -1 0
+~MineCrystals:0 4.6 1.8 270
+~MineCrystals:6 5.4 0.6 200
+~MineCrystals:12 -5 2.6 270
+~Lumber:0 -4.4 -3.4 280
+~LumberPiles:1 5.4 -2 270
+~BarrelGroup:3 -5.6 0 270
+~Tools:0 2.4 0 270
+
+= Море | Причал с грузом | Настил, ящики, кран, шлюпка
+~Dock:0 0 0 270
+~Cargo:0 -5 2 270
+~Cargo:2 -5.4 -1 200
+~Crates:5 5 2.6 270
+~Crane:0 4.8 -1.4 180
+~Dinghy:0 0 -7.4 0
+~BarrelGroup:4 -4.4 4.8 270
+~HangingNets:0 -7.4 1 0
+~FishingRack:0 7.4 0.8 180
+~Anchor:0 6.8 -3.4 250
+~StreetLamp_Docks:0 -7.4 -3 270
+
+= Море | Рыбацкий двор | Лачуга, сушилки, сети, лодка
+~Shack:0 0 3 270
+~Shack:1 5 3.4 250
+~FishingRack:0 -4.4 2 0
+~FishingRack:2 -4.4 -0.4 0
+~FishBarrels:0 -1.4 -0.4 270
+~FishBarrels:1 -0.6 -0.8 200
+~CrabBarrel:0 2 -0.6 270
+~Dinghy:1 -1 -4.4 280
+~Ropes:0 3.6 -1.4 270
+~Ropes:2 4.6 -2.2 200
+~HangingShark:0 9 0.6 250
+~Peasant_Fishing:0 3 -4.6 270
+
+= Восток | Базар под шатрами | Шатры, ковры, фрукты
+^MerchantTents:0 -6 3 270
+^MerchantTents:2 0 5 270
+^MerchantTents:1 6 3 270
+^FruitCart:0 -4 -2 300
+^FruitCart:1 4.4 -2 240
+^Dishes:0 -1.2 0.6 270
+^Dishes:2 1.2 0.8 270
+^Hookah:0 0 -1.6 270
+^PottedPlant:0 -9 -1 270
+^PottedPlant:3 9 -1 270
+^Male_Civilian:2 -2 -3.2 60
+^Female_Civilian:1 2.2 -3.4 120
+
+= Восток | Оазис | Колодец, пальмы, верблюжья тропа
+*LuxBazaar_Well:0 0 0 270
+^PalmTree:0 -5 3.4 270
+^PalmTree:1 5.2 3 270
+^PalmTree:2 -4.4 -4 270
+^PalmTree:3 4 -4.6 270
+^PottedPlant:10 0 5 270
+^Firepit:0 7.4 -1 270
+^Table:0 -6.8 -0.6 270
+^Dishes:1 -6.8 -0.6 270 на
+^Globe:0 -8 -3 270
+
+= Восток | Ворота фараона | Арка, сфинксы, обелиски
+^Arch:0 0 3 270
+*LuxBazaar_Sphinx:0 -5 -2.4 270
+*LuxBazaar_Sphinx:0 5 -2.4 270
+^Obelisk:0 -8.4 2.6 270
+^Obelisk:0 8.4 2.6 270
+^Firepit:1 -3 -5.6 270
+^Firepit:1 3 -5.6 270
+
+= Механики | Точка захвата | Круг, который держит сторона, и надпись о том, чей он
+войско TownMercCampCaptureBeacon ничья 0 0 270 {"point":{"radius":4,"seconds":5}}
+~Banner:0 -4.8 3.4 270
+~Banner:0 4.8 3.4 270
+правило {"id":1,"name":"Синие взяли точку","when":{"taken":{"what":"$1","who":"blue"}},"again":true,"does":[{"says":{"text":"Точка синих","seconds":4}}]}
+правило {"id":2,"name":"Красные взяли точку","when":{"taken":{"what":"$1","who":"red"}},"again":true,"does":[{"says":{"text":"Точка красных","seconds":4}}]}
+
+= Механики | Дракон за две точки | Кто держит обе точки, тому открыт рыцарь-дракон
+войско VehicleDragon ничья 0 3 270 {"machine":{"lives":75,"shut":true}}
+войско TownMercCampCaptureBeacon ничья -14 0 270 {"point":{"radius":4,"seconds":5}}
+войско TownMercCampCaptureBeacon ничья 14 0 270 {"point":{"radius":4,"seconds":5}}
+~LionStatue:0 -4.4 4.6 270
+~LionStatue:0 4.4 4.6 270
+~Banner:0 -14 5 270
+~Banner:0 14 5 270
+правило {"id":1,"name":"Обе точки у синих","when":{"holds":{"who":"blue"}},"again":true,"does":[{"opens":{"what":"$1","who":"blue"}},{"says":{"text":"Синие держат обе точки: дракон открыт","seconds":6}}]}
+правило {"id":2,"name":"Обе точки у красных","when":{"holds":{"who":"red"}},"again":true,"does":[{"opens":{"what":"$1","who":"red"}},{"says":{"text":"Красные держат обе точки: дракон открыт","seconds":6}}]}
+
+= Механики | Страж под замком | Сначала победить лагерь, потом сесть в Ужас Садов
+войско VehiclePlantHorror ничья 0 2 270 {"machine":{"lives":60,"shut":true}}
+войско MercDefenderSiegeGiant ничья -4 -3 270
+войско MercDefenderSiegeGiant ничья 4 -3 270
+~Brambles:0 -4.6 4 270
+~Brambles:1 4.6 4 270
+правило {"id":1,"name":"Первый страж пал","when":{"falls":{"what":"$2"}},"does":[{"says":{"text":"Остался один страж","seconds":4}}]}
+правило {"id":2,"name":"Второй страж пал","when":{"falls":{"what":"$3"}},"does":[{"opens":{"what":"$1","who":"any"}},{"says":{"text":"Ужас Садов свободен","seconds":5}}]}
+
+= Механики | Робот на двоих | Робот Вольской: водитель и стрелок
+войско VolskayaVehicle ничья 0 0 270 {"machine":{"lives":60}}
+~Crates_Armory:0 -4 2 270
+~Crates_Armory:2 4 2 270
+
+= Механики | Конвейер | Лента, которая несёт героев и ядра
+войско ConveyorBelt3x3East ничья -6 0 270
+войско ConveyorBelt3x3East ничья -3 0 270
+войско ConveyorBelt3x3East ничья 0 0 270
+войско ConveyorBelt3x3East ничья 3 0 270
+войско ConveyorBelt3x3East ничья 6 0 270
+
+= Механики | Круговой конвейер | Четыре ленты по кругу и точка внутри
+войско TownMercCampCaptureBeacon ничья 0 0 270 {"point":{"radius":3.5,"seconds":4}}
+войско ConveyorBelt3x3East ничья -4.5 7.5 270
+войско ConveyorBelt3x3East ничья -1.5 7.5 270
+войско ConveyorBelt3x3East ничья 1.5 7.5 270
+войско ConveyorBelt3x3East ничья 4.5 7.5 270
+войско ConveyorBelt3x3South ничья 7.5 7.5 270
+войско ConveyorBelt3x3South ничья 7.5 4.5 270
+войско ConveyorBelt3x3South ничья 7.5 1.5 270
+войско ConveyorBelt3x3South ничья 7.5 -1.5 270
+войско ConveyorBelt3x3South ничья 7.5 -4.5 270
+войско ConveyorBelt3x3West ничья 7.5 -7.5 270
+войско ConveyorBelt3x3West ничья 4.5 -7.5 270
+войско ConveyorBelt3x3West ничья 1.5 -7.5 270
+войско ConveyorBelt3x3West ничья -1.5 -7.5 270
+войско ConveyorBelt3x3West ничья -4.5 -7.5 270
+войско ConveyorBelt3x3North ничья -7.5 -7.5 270
+войско ConveyorBelt3x3North ничья -7.5 -4.5 270
+войско ConveyorBelt3x3North ничья -7.5 -1.5 270
+войско ConveyorBelt3x3North ничья -7.5 1.5 270
+войско ConveyorBelt3x3North ничья -7.5 4.5 270
+войско ConveyorBelt3x3East ничья -7.5 7.5 270
+
+= Механики | Дозорная башня | Даёт обзор тому, кто её держит
+войско XelNagaWatchTower ничья 0 0 270
+~RavenCourt_WatchTowerPillar:0 -5.6 0 270
+~RavenCourt_WatchTowerPillar:0 5.6 0 270
+~RavenCourt_WatchTowerPillar:0 0 5.6 270
+~RavenCourt_WatchTowerPillar:0 0 -5.6 270
+
+= Механики | Лагерь лечения | Хранитель у источника: победителю лечение
+лагерь Healing 0 0 270
+~Shrine:0 -4.8 3 270
+~Shrine:1 4.8 3 270
+
+= Механики | Лагерь турели | Капитан и ремонтник: победителю турель
+лагерь Turret 0 0 270
+~Crates_Armory:0 -4.8 2.6 270
+~Crates_Armory:1 4.8 2.6 270
+
+= Механики | Башня с осадой | Ослабить башню, забрав точку рядом
+войско TownCannonTowerL2 красные 0 8 270
+войско TownMercCampCaptureBeacon ничья 0 -4 270 {"point":{"radius":4,"seconds":4}}
+~Cannons_Medium:0 -5.4 -4 90
+~Cannons_Medium:0 5.4 -4 90
+правило {"id":1,"name":"Залп по башне","when":{"taken":{"what":"$2","who":"blue"}},"again":true,"does":[{"strikes":{"what":"$1","percent":35}},{"says":{"text":"Пушки бьют по башне","seconds":4}}]}

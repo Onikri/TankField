@@ -1,0 +1,14 @@
+{
+  "about": "How the replay's own tracker shows where and when the event of a map begins. born: a unit of this kind appears there and then; owned: a beacon of this kind gets an owner for the first time since the last end; ends: the script tells only the end, the place is the mark nearest to the side that took it. also: further places that belong to it. until: the script's event that ends it, else the unit is gone. Seen in the own matches of 2026-12 (builds 98785, 98858).",
+  "Сад ужасов": { "born": ["Seed"] },
+  "Проклятая лощина": { "born": ["RavenLordTribute"] },
+  "Завод Вольской": { "born": ["ControlPointMinimapIconA", "ControlPointMinimapIconB", "ControlPointMinimapIconC"], "until": "VolskayaCapturePointComplete" },
+  "Небесный храм": { "born": ["TempleGuardianBoss"], "until": "" },
+  "Вечная битва": { "born": ["BossDuelBossHeaven", "BossDuelBossHell"], "until": "Immortal Defeated" },
+  "Альтеракский перевал": { "born": ["CapturedSoldier"] },
+  "Призрачные копи": { "born": ["UnderworldBoss"], "also": ["HoleLadderUp"], "until": "HauntedMinesGolemsSpawned" },
+  "Оскверненные святилища": { "born": ["CursedShrineMinion"], "until": "Infernal Shrine Captured" },
+  "Бойня на Браксисе": { "owned": ["ZergHiveControlBeacon"], "until": "BraxisHoldoutMapEventComplete" },
+  "Драконий край": { "owned": ["DragonballCaptureBeacon"], "until": "" },
+  "Башни Рока": { "ends": "Altar Captured", "marks": ["ScoringAltar"] }
+}

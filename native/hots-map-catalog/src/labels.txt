@@ -1,0 +1,490 @@
+actorlightomni Свет во все стороны
+butterfly Бабочки
+rain Дождь
+stormkingscrestcurtaindocksfognovisionblocking Туман стеной, обзору не мешает
+groundfog Туман у земли
+stormwinterveilvictorysnowfall Снегопад
+blowingleaves Листья на ветру
+cloudshadows Тени облаков
+fallingleaves Листопад
+sandstorm Песчаная буря
+weathersunrays Лучи солнца
+weathersunrayssmall Лучи солнца, малые
+stormkingscrestweathersunrayssmalldragonshrine Лучи солнца у святилища дракона
+weatherash Пепел в воздухе
+underworldsummonedbosssummoneffect Призыв босса преисподней
+docksrollingfog Стелющийся туман
+riverrapid Быстрина реки
+lightomniwhite Белый свет
+lightomniwhitelarge Белый свет, большой
+lightomnicyan Голубой свет
+lightomnicyanlarge Голубой свет, большой
+lightomniyellow Жёлтый свет
+lightomniyellowlarge Жёлтый свет, большой
+lightomnigreen Зелёный свет
+lightomnigreenlarge Зелёный свет, большой
+lightomnired Красный свет
+lightomniredlarge Красный свет, большой
+lightomniorange Оранжевый свет
+lightomniorangelarge Оранжевый свет, большой
+lightomniblue Синий свет
+lightomnibluelarge Синий свет, большой
+lightomnipurple Фиолетовый свет
+lightomnipurplelarge Фиолетовый свет, большой
+fireflies Светлячки
+chimneysmoke Дым из трубы
+darkravenbase Тёмный ворон
+darkravenbasefly Тёмный ворон в полёте
+deathwingruin Руины Смертокрыла
+leoricentombmain Гробница Леорика
+xalatathvoidconvergenceportalunit Портал Бездны
+xalatathvoidconvergenceriftinvasionportalunit Портал вторжения Бездны
+dockedge Край причала с водой
+dockswaterripplecircle Круги на воде
+fountain Фонтан
+fountainlarge Большой фонтан
+shorelinesthinwaveandshoreline Тонкая волна у берега
+shoreoceanwaves Волны прибоя
+thinwavelong Тонкая волна, длинная
+thinwavemedium Тонкая волна, средняя
+thinwaveshort Тонкая волна, короткая
+waterspigots Водостоки
+waterwheel Водяное колесо
+widewavelong Широкая волна, длинная
+widewavemedium Широкая волна, средняя
+aqueducts Акведук
+pools Бассейн
+pool Бассейн
+dockstree Дерево у причала
+gardenstree Садовое дерево
+gardenstreea Садовое дерево, второе
+ravencourttree Дерево Вороньего двора
+stump Пень
+treeroots Корни дерева
+treefruit Плодовое дерево
+treegnarled Кривое дерево
+palmpillar Колонна-пальма
+palmtree Пальма
+pottedtree Дерево в кадке
+digitaltree Цифровое дерево
+cookietree Ёлка из печенья
+luxoriawatchtowercapturemarker Знак захвата дозорной башни
+stormbuildingluxoriacapturepointpedestal Постамент точки захвата
+stormbuildingluxoriacapturepointpedestalsmall Малый постамент точки захвата
+belltower Колокольня
+dockswatchtowerpillar Столп дозорной башни доков
+doors Двери
+drawbridge Подъёмный мост
+gardenswatchtowerpillar Столп дозорной башни садов
+greenhouse Теплица
+krakententacle Щупальце кракена
+krakententacleondock Щупальце кракена на причале
+lumbermill Лесопилка
+pillars Колонны
+ravencourthouse Дом Вороньего двора
+ravencourtwatchtowerpillar Столп дозорной башни
+ravencourtwatchtowerpillarbase Основание столпа дозорной башни
+ravencourtwatchtowerpillarbroken Разбитый столп дозорной башни
+shorelinestower Прибой у башни
+tent Палатка
+warehouse Склад
+windmill Ветряная мельница
+wizardtower Башня волшебника
+bridge Мост
+houserugs Ковры на доме
+arch Арка
+housebits Части дома
+housesmall Маленький дом
+merchanttents Шатёр торговца
+stormkingscrestdockbridgediagonal Мост у доков, наискосок вправо
+stormkingscrestdockbridgediagonalulbr Мост у доков, наискосок влево
+stormkingscrestdockbridgeline Мост у доков, прямой
+stormkingscrestravencourtpillartest Пробная колонна Вороньего двора
+watchtowercaptureprogressrunes Руны захвата дозорной башни
+stormkingscrestwallraven Ворон на стене
+stormkingscrestwallseagull Чайка на стене
+docksfencestone Каменная ограда доков
+fenceiron Железная ограда
+fenceirondoor Железная калитка
+fenceirondoorstainedglass Железная калитка с витражом
+fenceironpost Столб железной ограды
+fenceironstainedglass Железная ограда с витражом
+fencestone Каменная ограда
+fencestonepillar Столб каменной ограды
+fencewoodshort Деревянный забор, короткий
+fencewoodsmall Деревянный забор, низкий
+fencewoodtall Деревянный забор, высокий
+gardenfence Садовая ограда
+gnarledfence Плетень из кривых веток
+halffences Низкая ограда
+picketfences Штакетник
+rockwallsmine Каменные стены копей
+seawall Стена набережной
+seawallbattlement Зубцы стены набережной
+walltorches Факелы на стене
+cryptwall Стена гробницы
+modularwalls Стены гробницы, части
+startingbasegate Ворота начальной базы
+fencesnake Ограда со змеями
+wallscarab Скарабей на стене
+weaponrackwall Настенная стойка с оружием
+underworldgatehelper Знак ворот преисподней
+stormkingscrestcurtaingardensnovisionblocking Занавес садов, обзору не мешает
+stormkingscrestcurtainravencourtnovisionblocking Занавес Вороньего двора, обзору не мешает
+stormkingscrestdestructiblebarreldoodad Бочка, которую можно разбить
+stormkingscrestpermanentraven Ворон, не улетает
+stormkingscrestpermanentseagull Чайка, не улетает
+stormkingscrestpig Свинья
+stormkingscrestraven Ворон
+stormkingscrestseagull Чайка
+stormkingscrestbackgroundmanor Усадьба вдали
+stormcritterkingscrestshark Акула
+banner Знамя
+bannersdecal Знамя, рисунок на земле
+bannersravencourt Знамёна Вороньего двора
+dkstatueovergrown Заросшая статуя рыцаря-дракона
+dockssigns Вывески доков
+gardensstatue Садовая статуя
+lionstatue Статуя льва
+ravenstatue Статуя ворона
+signs Указатели
+tritonstatue Статуя тритона
+flagpost Флагшток
+snakestatue Статуя змеи
+snakestatuegiant Гигантская статуя змеи
+statue Статуя
+statuelarge Большая статуя
+stormkingscrestemblemdocks Герб доков
+stormkingscrestemblemravencourt Герб Вороньего двора
+stormkingscrestfemalepeasant Крестьянка
+stormkingscrestfemalepirate Пиратка
+stormkingscresthaybaleroll Рулон сена
+stormkingscreststonebridgediagonal Каменный мост, наискосок вправо
+stormkingscreststonebridgediagonalulbr Каменный мост, наискосок влево
+cliffattachments Детали на скале
+bigchunkyrock Большая глыба
+chiseledrock Тёсаный камень
+chiseledrocklarge Тёсаный камень, большой
+chiseledrockmine Тёсаный камень копей
+chiseledrocksmall Тёсаный камень, малый
+cliffstructure Скала
+cliffstructureshort Скала, низкая
+minecrystals Кристаллы копей
+ravencourtbigchunkyrock Большая глыба Вороньего двора
+shorerocklarge Береговая скала, большая
+shorerockmedium Береговая скала, средняя
+shorerocksmall Береговая скала, малая
+spiralsteppingstones Камни дорожки по спирали
+stonebridgesmall Каменный мостик
+stoneswordbase Камень с мечом, основание
+tombstones Надгробия
+clifffacades Фасады в скале
+stoneblocks Каменные блоки
+cliffstalactites Сталактиты
+stonecliffstructures Каменные выступы скалы
+actorshapecone Конус, служебный
+actorshapesphere Шар, служебный
+dockstreasurechestdoodad Сундук с сокровищами
+groundholerenderplaneprimary Дыра в земле, служебная 1
+groundholerenderplanesecondary Дыра в земле, служебная 2
+junglenodecapturemarker Знак захвата лагеря
+maptemplate Образец карты, служебный
+mountdoodadhorsearmoredblue Конь в синих латах
+mountdoodadhorsebase Конь
+mountdoodadhorseblack Вороной конь
+mountdoodadhorsefreckled Конь в яблоках
+mountdoodadhorsetan Буланый конь
+pitchtestactor Проба наклона, служебная
+pitchtestactorb Проба наклона, служебная 2
+pitchtestactorfast Проба наклона, служебная быстрая
+stormdoodadluxbazaarcurtainnovisionblocking Занавес базара, обзору не мешает
+stormwinterveilvictorygoblinsanta Гоблин Дед Мороз
+stormwinterveilvictorysnowman Снеговик
+bones Кости
+curtain Занавес за краем карты
+curtainlarge Большой занавес за краем карты
+genericpuddle Лужа
+gold Золото
+jungle* Чаща
+altarofswords Алтарь мечей
+altarofswordsmercenary Алтарь мечей наёмников
+ammostacks Груды ядер
+anchor Якорь
+arrowtarget Мишень для стрел
+barnacles Морские жёлуди
+barrel Бочка
+barrelgroup Бочки кучей
+barrellarge Большая бочка
+barrelold Старая бочка
+bat Летучая мышь
+batflying Летучая мышь в полёте
+bazaar Базарный прилавок
+bench Скамейка
+birdnest Птичье гнездо
+bottles Бутылки
+brambles Терновник
+broom Метла
+bubbles Пузыри
+buoy Буй
+cannon Пушка
+cannonsmedium Средняя пушка
+castlebackground Замок вдали
+castlebackgroundovergrown Заросший замок вдали
+castlemanorovergrown Заросшая усадьба
+chimneys Печные трубы
+coffinswooden Деревянный гроб
+crabbarrel Бочка с крабами
+crane Кран
+crates Ящики
+cratesarmory Ящики с оружием
+decalcity Рисунок на земле, город
+decalcountry Рисунок на земле, село
+defeatedminion Поверженный воин
+dinghy Шлюпка
+dock Причал
+dockposts Сваи причала
+dockscurtain Занавес доков
+dockscurtainhuge Огромный занавес доков
+dockscurtainlarge Большой занавес доков
+dockscurtaina Занавес доков A
+dockscurtainb Занавес доков B
+dockscurtainc Занавес доков C
+dockscurtaind Занавес доков D
+dockscurtaine Занавес доков E
+docksgroundprops Мелочи на причале
+docksjungle* Чаща у доков
+dragonknightplatform Площадка рыцаря-дракона
+drip Капли
+fish Рыба
+fishbarrels Бочки с рыбой
+fishsingle Одна рыба
+fishingrack Сушилка для рыбы
+floormat Половик
+flotsam Обломки на воде
+galleon Галеон
+gardenhedges Стриженая изгородь сада
+gardentools Садовые инструменты
+gardenscorerange Граница цитадели, сады
+gardensemblem Герб садов
+gardensobeliskovergrown Заросший обелиск
+goldmine Золотой рудник
+goldmineunderground Подземный золотой рудник
+grates Решётки
+hangingnets Развешенные сети
+hangingshark Подвешенная акула
+harvest Урожай
+haybales Тюки сена
+haybundles Снопы сена
+hedge Живая изгородь
+hose Шланг
+introset Сцена вступления
+krakeneye Глаз кракена
+lumber Доски
+lumberpiles Штабеля досок
+mailbox Почтовый ящик
+maleguards Стражник
+manhole Люк
+mausoleum Мавзолей
+maypole Майский шест
+milkcan Бидон молока
+minehole Вход в шахту
+minesupportbeam Опора шахты
+minesupportcrossbeam Поперечная балка шахты
+noblefemale Знатная дама
+noblemale Вельможа
+overhangs Навесы
+peasantfishing Крестьянин с удочкой
+peasantfloating Крестьянин на воде
+peasantmale Крестьянин
+peasantservant Слуга
+peasantvendor Торговец
+piratebooty Добыча пиратов
+pulleysystem Лебёдка
+pumpkins Тыквы
+ramp Пандус
+ravencourtcorerange Граница цитадели, Вороний двор
+ravencourtcurtain Занавес Вороньего двора
+ravencourtcurtainlarge Большой занавес Вороньего двора
+ravencourthaybundle Сноп сена Вороньего двора
+ravencourthayroll Рулон сена Вороньего двора
+ravencourthaybale Тюк сена Вороньего двора
+ravencourtjungle* Чаща Вороньего двора
+ropes Верёвки
+royaldais Королевский помост
+seashells Ракушки
+shack Лачуга
+shorelineslarge Прибой, большой
+shorelineslargebigmist Прибой, большой, с густой дымкой
+shorelineslargenomist Прибой, большой, без дымки
+shorelinessmall Прибой, малый
+shorelinessmallbigmist Прибой, малый, с густой дымкой
+shorelinessmallnomist Прибой, малый, без дымки
+shrine Святилище
+shrinebase Основание святилища
+silo Силосная башня
+skullpilesmine Груды черепов
+smithytools Инструменты кузнеца
+soilsack Мешок с землёй
+sprinkler Дождеватель
+squirrel Белка
+starfish Морская звезда
+startingplatform Начальная площадка
+sunkentreasurechest Затонувший сундук
+teatable Чайный столик
+throne Трон
+toolrack Стойка с инструментами
+toolshed Сарай для инструментов
+tools Инструменты
+torturedevice Орудие пыток
+weaponracks Стойка с оружием
+wheelbarrow Тачка
+wizardprop Вещи волшебника
+woodpiles Поленница
+woodenboards Деревянный настил
+woodenboardshole Деревянный настил с дырой
+woodensteps Деревянные ступени
+dockscoreplatform Площадка цитадели, доки
+gardenscoreplatform Площадка цитадели, сады
+ravencourtcoreplatform Площадка цитадели, Вороний двор
+sphinx Сфинкс
+startingbase Начальная база
+well Колодец
+goldpiles Груды золота
+pedestals Постаменты
+sarcophagi Саркофаги
+spawningpoint Точка появления
+spiderpit Паучья яма
+turninpoint Точка сдачи
+balloon Воздушный шар
+chains Цепи
+coreplatform Площадка цитадели
+corerange Граница цитадели
+dishes Посуда
+eyeemblem Знак глаза
+falcon Сокол
+falconflyaway Улетающий сокол
+femalecivilian Горожанка
+floatingobelisk Парящий обелиск
+globe Глобус
+hookah Кальян
+malecivilian Горожанин
+malecivilianmoving Идущий горожанин
+obelisk Обелиск
+obeliska Обелиск, второй
+obeliskbroken Разбитый обелиск
+pharobelisk Обелиск фараона
+pyramid Пирамида
+sarcophagus Саркофаг
+smallphysicsprops Мелочи, которые разлетаются
+snakebarrel Бочка со змеями
+table Стол
+temple Храм
+vendorrack Прилавок торговца
+weaponrack Стойка с оружием
+planetsflyby Пролетающие планеты
+techysplats Техно-пятно на земле
+techysplatsgold Золотое техно-пятно
+bow Бант
+candycane Леденец-трость
+ornament Ёлочная игрушка
+presentstack Гора подарков
+wreath Рождественский венок
+stormuiheroaboutplatform Подставка героя
+testsplatmodel Пробное пятно, служебное
+tutorialportal Портал обучения
+mercdefendersentinel Страж, защитник лагеря
+mercgoblinsapperdefender Гоблин-подрывник, защитник лагеря
+mercgoblinsapperlaner Гоблин-подрывник, идёт по линии
+merclanersentinel Страж, идёт по линии
+mercsiegetrooperdefender Осадный солдат, защитник лагеря
+mercsiegetrooperlaner Осадный солдат, идёт по линии
+mercsummonerdefender Призыватель, защитник лагеря
+mercsummonerdefenderminion Слуга призывателя, защитник лагеря
+mercsummonerlaner Призыватель, идёт по линии
+mercsummonerlanerminion Слуга призывателя, идёт по линии
+abathurlocustnestplaceholderdummy Гнездо саранчи, заготовка
+abathurtoxicnestplaceholderdummy Ядовитое гнездо, заготовка
+anduinlightwellplacementdummy Колодец Света, заготовка
+anubarakcocoonfat Большой кокон
+brightwingcalmingmist Успокаивающий туман
+chromietimetrapplaceunit Ловушка времени, заготовка
+deckardlesserhealingpotion Малое зелье лечения
+fenixplasmacutterdroneunit Дрон с плазменным резаком
+firebatfuelleakoilspillunit Разлитое топливо
+gazlowexplodiumchargearkreaktorrockitturret Турель Газлоу с зарядом
+hoggerriverpawloothoardmeatunit Мясо из запасов Дробителя
+l90etcdeathmetalghost Призрак дэт-метала
+lostvikingsplayagaincairn Каирн викингов
+mephistoshadeofmephistounit Тень Мефисто
+pathingblocker2x2 Преграда 2 на 2
+probiusphotoncannonplaceholderdummy Фотонная пушка, заготовка
+probiuspylonplaceholderdummy Пилон, заготовка
+rexxarunleashtheboarsunit Кабаны Рексара
+stormcritterkingscrestpeasantvendor* Торговец
+tinkerrockitturretplaceholderdummy Турель, заготовка
+treasuregoblin Гоблин-сокровищник
+treasuregoblinportal Портал гоблина-сокровищника
+tutorialbeacon Маяк обучения
+tychuslaserdrillplacement Лазерный бур, заготовка
+tyraeleldruinswordholyground Меч Эльдруин
+valeerashadowstepteleportdummy Шаг сквозь тень, заготовка
+witchdoctorcorpsespider Трупный паук
+xalatathfracturedrealitytrailunit След расколотой реальности
+xalatathorbitaleruptioncenterdummyunit Центр извержения Бездны, служебный
+xalatathvoideruptiondummymissilecenter Снаряд извержения Бездны, служебный
+shrubcluster Кустарник
+stormkingscrestcurtaindocksgrassnovisionblocking Занавес с травой, обзору не мешает
+bushes Кусты
+docksbushes Кусты у доков
+dockscurtainlargegrass Большой занавес доков с травой
+dockscurtaingrass Занавес доков с травой
+docksseaweed Водоросли у доков
+flowerpots Цветочные горшки
+flowerbed Клумба
+flowerpot Цветочный горшок
+flowers Цветы
+gardenbush Садовый куст
+leafpile Куча листьев
+mushrooms Грибы
+ravenbush Куст Вороньего двора
+seaweed Водоросли
+waterplant Водяное растение
+weeds Сорняки
+flowerarrangements Букеты
+pottedplant Растение в горшке
+curbstone Бордюр
+minetracks Рельсы
+streetlamp Уличный фонарь
+streetlampdocks Уличный фонарь доков
+streetsign Уличный указатель
+curbslabs Бордюр из плит
+curbslabssmall Бордюр из малых плит
+curbsslabsteamcolor Бордюр цвета команды
+actorlightspot Направленный свет
+lnylunarnewyearvictoryfirework Праздничный салют
+campfire Костёр
+candles Свечи
+lamp Лампа
+lamphanging Подвесная лампа
+lighthouse Маяк
+minelantern Шахтёрский фонарь
+rockbaselighthouse Скала под маяк
+firepit Очаг
+lanterns Фонари
+lights Гирлянда огней
+terranhellbat Геллион в боевом режиме
+terranhellbatdefender Геллион, защитник лагеря
+cargo Груз
+cargonets Груз в сетях
+cargonetsphysics Груз в сетях, качается
+carpet Ковёр
+cart Телега
+minecart Вагонетка
+scarecrow Пугало
+shipyardkit Верфь
+shipyardkitcranes Краны верфи
+sunkenship Затонувший корабль
+wagon Повозка
+carpetflying Ковёр-самолёт
+fruitcart Тележка с фруктами
+sandscarab Песчаный скарабей

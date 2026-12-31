@@ -1,0 +1,540 @@
+//! A scenario: who stands where, what is to be done, within what, and what happens meanwhile. One file of text (JSON) that can be given to
+//! others; it knows no players' names and no paths. `place` are the units as `Arena` of play/live.rs writes them; `land` a map of the map
+//! editor's, its files by their names, when the scenario stands on one of one's own. Its missions come one after another, each with a scene
+//! that shows what is to be done, a count down, and goals and events of its own. The older tasks (`tank-field-task 1`) are read as well.
+use super::habit::Habit;
+use super::plan::{Act, Plan};
+use hots_map_project::{Project, Shot};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+pub const VERSION: u32 = 1;
+pub const ENDING: &str = "tfscenario";
+pub const MOST_MISSIONS: usize = 20;
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Leader {
+    pub player: u8,
+    /// ailib_h.galaxy, 7 the easiest to 13 the best; 14 is our own above it (`MASTER` of play/tactics.rs).
+    pub difficulty: u8,
+}
+/// Every one of them has to be reached, in any order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum Goal {
+    /// This player's hero is killed; 0: every hero of the other side, one after another.
+    Kill { player: u8 },
+    /// No unit of the kind is left to these players: a tower, a camp, a wave.
+    Destroy { kind: String, players: Vec<u8> },
+    /// So many of the other side's heroes in all, the same one as often as he comes back.
+    Slay { count: u8 },
+    /// Until the time is over.
+    Survive,
+    /// One's own hero comes there...
+    Reach { zone: [f32; 3] },
+    /// ... and stands there so long in all.
+    Hold { zone: [f32; 3], seconds: f32 },
+    /// So many abilities of this player's habit (0: of anybody's) have not hit.
+    Dodge { player: u8, count: u32 },
+    /// The pupil's own abilities have hit him (0: anybody of theirs) so often.
+    Land { player: u8, count: u32 },
+    /// The pupil has been so near to this hero for so long in all.
+    Stay { player: u8, reach: f32, seconds: f32 },
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum When {
+    /// Seconds from the beginning.
+    Time { seconds: f32 },
+    /// The user presses it, as often as he likes.
+    Key { combo: String },
+    /// One's own hero comes into the zone.
+    Enter { zone: [f32; 3] },
+    /// The hero of this player has died.
+    Death { player: u8 },
+    /// The hero of this player has less life than so many percent.
+    Weak { player: u8, percent: f32 },
+    /// An ability of this player's habit has hit, or has not, so often; the pupil's own have hit him so often.
+    Struck { player: u8, count: u32 },
+    Missed { player: u8, count: u32 },
+    Landed { player: u8, count: u32 },
+    /// No unit of the kind is left to these players.
+    Gone { kind: String, players: Vec<u8> },
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum Does {
+    /// Words over the picture.
+    Say { text: String, seconds: f32 },
+    /// Units, side by side; `attack`: they go there and fight on the way.
+    Units {
+        kind: String,
+        player: u8,
+        count: u8,
+        at: [f32; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attack: Option<[f32; 2]>,
+    },
+    /// The map's own waves of minions.
+    Waves { on: bool },
+    /// Shares of the most there can be, in percent.
+    Vitals { player: u8, life: f32, energy: f32 },
+    /// Cooldowns, mana and life as new.
+    Refresh { player: u8 },
+    /// Every quest of the hero is done.
+    Quests { player: u8 },
+    /// The hero is led by the game's AI from now on, or stands.
+    Ai { player: u8, on: bool, difficulty: u8 },
+    /// The hero goes there, fighting on the way or not.
+    Go { player: u8, to: [f32; 2], attack: bool },
+    /// The AI leads the hero after another one, wherever that goes (play/hands.rs, `hunt`).
+    Hunt { player: u8, prey: u8, difficulty: u8 },
+    /// The hero stands there at once, alive and as new.
+    Bring { player: u8, to: [f32; 2] },
+    /// One of the user's animations (animations/mod.rs); empty: it stops.
+    Animate { player: u8, name: String },
+    Level { player: u8, level: u8 },
+    /// The hero does this over and over (habit.rs), whoever has led him till now.
+    Behave { player: u8, habit: Habit },
+    /// He has none any more.
+    Free { player: u8 },
+    /// Every unit of the kind goes.
+    Away { kind: String },
+    /// The match slows down or goes on as always.
+    Speed { speed: f32 },
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Step {
+    pub when: When,
+    pub does: Does,
+}
+/// A mark on the ground: a zone (middle and a point of its border) or an arrow.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Drawn {
+    pub zone: bool,
+    pub color: u8,
+    pub from: [f32; 2],
+    pub to: [f32; 2],
+    /// All of it, when it is more than the older two (ar/figure.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub figure: Option<crate::ar::figure::Figure>,
+}
+/// One of the tasks of a scenario that come one after another.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mission {
+    pub title: String,
+    /// What the pupil reads while it is counted down.
+    pub note: String,
+    /// What sets it off, from the end of the one before on.
+    pub starts: When,
+    /// The match rests while the camera shows this.
+    pub scene: Vec<Shot>,
+    /// ... or this instead: who and what the mission is about, as all stand when it is set off (missions.rs, `scene_of`).
+    pub by_itself: bool,
+    /// So many seconds are counted down before the match goes on.
+    pub countdown: u8,
+    pub goals: Vec<Goal>,
+    /// As of the whole scenario, from the mission's own beginning on.
+    pub seconds: u32,
+    pub steps: Vec<Step>,
+}
+impl Default for Mission {
+    fn default() -> Self {
+        Self { title: String::new(), note: String::new(), starts: When::Time { seconds: 0.0 }, scene: Vec::new(), by_itself: false, countdown: 3, goals: Vec::new(), seconds: 0, steps: Vec::new() }
+    }
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scenario {
+    pub version: u32,
+    pub title: String,
+    /// What the pupil reads before it begins.
+    pub note: String,
+    /// The map below, by its name in the client's list (engine_training.rs).
+    pub ground: String,
+    pub you: u8,
+    pub leaders: Vec<Leader>,
+    pub goals: Vec<Goal>,
+    /// Whose heroes have to stay alive, beside one's own.
+    pub guard: Vec<u8>,
+    /// One's own hero may die.
+    pub may_die: bool,
+    /// 0: as long as one likes.
+    pub seconds: u32,
+    /// No more than so many (0: as many as one likes).
+    pub abilities: u32,
+    pub steps: Vec<Step>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub missions: Vec<Mission>,
+    /// What happens after what (plan.rs). It says when the scenario is won, beside the goals and missions if there are any.
+    #[serde(skip_serializing_if = "Plan::is_empty")]
+    pub plan: Plan,
+    /// No more than so many abilities of the others' habits may hit (0: as many as there are).
+    pub hits: u32,
+    /// Nobody of these may ever have less life than so many percent.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub healthy: Vec<(u8, f32)>,
+    /// Seconds within which it is done very well, and well; 0: no medals.
+    pub medals: [f32; 2],
+    /// The pupil chooses one of four levels before it begins: the habits play better or worse by it (habit.rs, `eased`).
+    pub by_level: bool,
+    pub marks: Vec<Drawn>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub land: BTreeMap<String, Value>,
+    pub place: Vec<String>,
+}
+/// A decoration or an order in a file somebody else has made is one line: nothing but these come into the placement.
+const PLACED: [&str; 10] = ["look", "hero", "unit", "move", "vitals", "level", "talent", "stacks", "owner", "#"];
+impl Scenario {
+    /// The same one at the level the pupil has chosen.
+    pub fn at_level(&self, level: usize) -> Self {
+        let mut new = self.clone();
+        let steps = new.missions.iter_mut().flat_map(|one| &mut one.steps).chain(&mut new.steps).map(|step| &mut step.does);
+        let nodes = new.plan.nodes.iter_mut().filter_map(|node| if let Act::Do { does } = &mut node.what { Some(does) } else { None });
+        for does in steps.chain(nodes) {
+            if let Does::Behave { habit, .. } = does {
+                habit.eased(level);
+            }
+        }
+        new
+    }
+    pub fn read(text: &str) -> Result<Self, String> {
+        let text = text.trim_start_matches('\u{feff}');
+        if text.starts_with(old::FIRST) {
+            return old::read(text).ok_or_else(|| "Файл задачи повреждён".to_owned());
+        }
+        let version = serde_json::from_str::<Value>(text).map_err(|_| "Это не файл сценария".to_owned())?["version"].as_u64().ok_or("Это не файл сценария")?;
+        if version > u64::from(VERSION) {
+            return Err("Сценарий сделан в более новой версии программы".to_owned());
+        }
+        let scenario: Self = serde_json::from_str(text).map_err(|why| format!("Файл сценария повреждён: {why}"))?;
+        scenario.is_whole().map(|()| scenario)
+    }
+    pub fn write(&self) -> String {
+        serde_json::to_string_pretty(&Self { version: VERSION, ..self.clone() }).unwrap_or_default()
+    }
+    /// What of it can be said wrong by a file, in the user's words.
+    fn is_whole(&self) -> Result<(), String> {
+        let player = |player: u8| (1..=10).contains(&player);
+        let real = |all: &[f32]| all.iter().all(|x| x.is_finite());
+        let goals = self.missions.iter().flat_map(|one| &one.goals).chain(&self.goals).chain(self.plan.goals()).all(|goal| match goal {
+            Goal::Kill { player } | Goal::Dodge { player, .. } | Goal::Land { player, .. } => *player <= 10,
+            Goal::Stay { player: one, reach, seconds } => player(*one) && real(&[*reach, *seconds]),
+            Goal::Destroy { kind, .. } => !kind.is_empty(),
+            Goal::Survive | Goal::Slay { .. } => true,
+            Goal::Reach { zone } => real(zone),
+            Goal::Hold { zone, seconds } => real(zone) && real(&[*seconds]),
+        });
+        let when = |when: &When| match when {
+            When::Time { seconds } => real(&[*seconds]),
+            When::Key { .. } => true,
+            When::Enter { zone } => real(zone),
+            When::Death { player: one } | When::Weak { player: one, .. } => player(*one),
+            When::Struck { player, .. } | When::Missed { player, .. } | When::Landed { player, .. } => *player <= 10,
+            When::Gone { kind, .. } => is_a_name(kind),
+        };
+        let missions = self.missions.len() <= MOST_MISSIONS && self.missions.iter().all(|one| when(&one.starts) && one.scene.len() <= hots_map_project::story::MOST_SHOTS);
+        let plan = self.plan.is_whole() && self.plan.whens().all(when);
+        let deeds = self.missions.iter().flat_map(|one| &one.steps).chain(&self.steps).map(|step| (Some(&step.when), &step.does)).chain(self.plan.does().map(|does| (None, does)));
+        let steps = deeds.into_iter().all(|(starts, does)| {
+            starts.is_none_or(when) && (match does {
+                Does::Behave { player: one, habit } => player(*one) && habit.is_real(),
+                Does::Free { player: one } => player(*one),
+                Does::Away { kind } => is_a_name(kind),
+                Does::Units { kind, player, at, attack, .. } => is_a_name(kind) && *player <= 15 && real(at) && attack.is_none_or(|to| real(&to)),
+                Does::Vitals { player: one, .. } | Does::Refresh { player: one } | Does::Quests { player: one } | Does::Ai { player: one, .. } | Does::Animate { player: one, .. } | Does::Level { player: one, .. } => player(*one),
+                Does::Go { player: one, to, .. } | Does::Bring { player: one, to } => player(*one) && real(to),
+                Does::Hunt { player: one, prey, .. } => player(*one) && player(*prey),
+                Does::Say { .. } | Does::Waves { .. } | Does::Speed { .. } => true,
+            })
+        });
+        let place = self.place.iter().all(|line| PLACED.contains(&line.split_whitespace().next().unwrap_or("#")) && !line.contains('\t'));
+        if !player(self.you) || !plan || self.healthy.iter().any(|one| !player(one.0)) || !goals || !steps || !missions || !place || self.guard.iter().any(|one| !player(*one)) || self.leaders.iter().any(|led| !player(led.player)) {
+            return Err("Файл сценария повреждён".to_owned());
+        }
+        Ok(())
+    }
+    /// What it lacks to be played.
+    pub fn lacks(&self) -> Option<&'static str> {
+        if self.title.trim().is_empty() {
+            Some("Назовите сценарий")
+        } else {
+            self.lacks_to_play()
+        }
+    }
+    pub fn lacks_to_play(&self) -> Option<&'static str> {
+        if self.goals.is_empty() && self.missions.is_empty() && self.plan.is_empty() {
+            return Some("Добавьте хотя бы одну цель, задание или план");
+        }
+        if let Some((_, why)) = self.plan.lacks() {
+            return Some(why);
+        }
+        let planned: Vec<Step> = self.plan.nodes.iter().filter_map(|node| match &node.what {
+            Act::Do { does } => Some(Step { when: When::Time { seconds: 0.0 }, does: does.clone() }),
+            Act::Wait { when } => Some(Step { when: when.clone(), does: Does::Waves { on: true } }),
+            _ => None,
+        }).collect();
+        let tasks: Vec<Goal> = self.plan.goals().filter(|goal| **goal != Goal::Survive).cloned().collect();
+        if let Some(why) = self.part_lacks(&tasks, 0, &planned) {
+            return Some(why);
+        }
+        if self.missions.iter().any(|one| one.goals.is_empty()) {
+            return Some("У задания нет цели");
+        }
+        if self.missions.iter().any(|one| matches!(&one.starts, When::Enter { zone } if zone[2] <= 0.0)) {
+            return Some("У задания не обведена зона, где оно начинается");
+        }
+        if self.missions.iter().any(|one| matches!(&one.starts, When::Key { combo } if combo.is_empty())) {
+            return Some("У задания по клавише не выбрана клавиша");
+        }
+        let parts = std::iter::once((&self.goals, self.seconds, &self.steps)).chain(self.missions.iter().map(|one| (&one.goals, one.seconds, &one.steps)));
+        parts.into_iter().find_map(|(goals, seconds, steps)| self.part_lacks(goals, seconds, steps))
+    }
+    fn part_lacks(&self, goals: &[Goal], seconds: u32, steps: &[Step]) -> Option<&'static str> {
+        if goals.contains(&Goal::Survive) && seconds == 0 {
+            Some("Чтобы продержаться, нужно время: сколько секунд?")
+        } else if goals.iter().any(|goal| matches!(goal, Goal::Reach { zone } | Goal::Hold { zone, .. } if zone[2] <= 0.0)) {
+            Some("У цели не обведена зона")
+        } else if steps.iter().any(|step| matches!(&step.when, When::Enter { zone } if zone[2] <= 0.0)) {
+            Some("У события не обведена зона")
+        } else if steps.iter().any(|step| matches!(&step.does, Does::Units { at, .. } | Does::Go { to: at, .. } | Does::Bring { to: at, .. } if *at == [0.0; 2])) {
+            Some("У события не показано место на поле")
+        } else if steps.iter().any(|step| matches!(&step.does, Does::Behave { habit, .. } if habit.lacks_a_place())) {
+            Some("У повадки не показаны область или маршрут")
+        } else if steps.iter().any(|step| matches!(&step.does, Does::Hunt { player, .. } if *player == self.you)) {
+            Some("Преследовать должен другой герой, а не игрок")
+        } else if goals.iter().any(|goal| matches!(goal, Goal::Kill { player } if *player == self.you)) {
+            Some("Цель не может быть вашим же героем")
+        } else if steps.iter().any(|step| matches!(&step.when, When::Key { combo } if combo.is_empty())) {
+            Some("У события по клавише не выбрана клавиша")
+        } else {
+            None
+        }
+    }
+    /// The players whose heroes stand there, and how many talents the one with the most has.
+    pub fn heroes(&self) -> (Vec<u8>, usize) {
+        let lines = self.place.iter().filter_map(|line| line.strip_prefix("hero ")).map(|line| line.split_whitespace().collect::<Vec<_>>());
+        let all: Vec<(u8, usize)> = lines.filter_map(|words| Some((words.first()?.parse().ok()?, words.get(5).map_or(0, |talents| talents.split(',').count())))).collect();
+        (all.iter().map(|hero| hero.0).collect(), all.iter().map(|hero| hero.1).max().unwrap_or(0))
+    }
+    /// The heroes' names in the data, by player.
+    pub fn who(&self) -> Vec<(u8, String)> {
+        self.place.iter().filter_map(|line| line.strip_prefix("hero ")).filter_map(|line| {
+            let mut words = line.split_whitespace();
+            Some((words.next()?.parse().ok()?, words.next()?.to_owned()))
+        }).collect()
+    }
+    /// Where each of the heroes stands, and which way it looks.
+    pub fn places(&self) -> Vec<(u8, [f32; 2], f32)> {
+        let mut all: Vec<(u8, [f32; 2], f32)> = Vec::new();
+        let mut is_hero = false;
+        for line in &self.place {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let number = |k: usize| words.get(k).and_then(|word| word.parse::<f32>().ok());
+            match words.first() {
+                Some(&"hero") => {
+                    is_hero = true;
+                    if let (Some(player), Some(x), Some(y)) = (number(1), number(3), number(4)) {
+                        all.push((player as u8, [x, y], 270.0));
+                    }
+                }
+                Some(&"unit") => is_hero = false,
+                Some(&"move") if is_hero => {
+                    if let (Some(last), Some(x), Some(y), Some(facing)) = (all.last_mut(), number(2), number(3), number(4)) {
+                        (last.1, last.2) = ([x, y], facing);
+                    }
+                }
+                _ => {}
+            }
+        }
+        all
+    }
+    /// Without the heroes of these players: all that `arena` of play/tactics.rs has written about each goes.
+    pub fn without(mut self, players: &[u8]) -> Self {
+        let mut goes = false;
+        self.place.retain(|line| {
+            let mut words = line.split_whitespace();
+            match words.next() {
+                Some("look" | "hero") => goes = words.next().and_then(|player| player.parse().ok()).is_some_and(|player| players.contains(&player)),
+                Some("unit") => goes = false,
+                _ => {}
+            }
+            !goes
+        });
+        self.leaders.retain(|led| !players.contains(&led.player));
+        self.guard.retain(|player| !players.contains(player));
+        self
+    }
+    /// The map of one's own it stands on.
+    pub fn project(&self, folder: &Path) -> Option<Result<Project, String>> {
+        if self.land.is_empty() {
+            return None;
+        }
+        Some(self.unpack(folder).and_then(|()| Project::open(folder).map_err(|why| why.to_string())))
+    }
+    /// What the engine's map of it is built from; 0: the ground is as the game has it.
+    pub fn shape(&self) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        const OF_THE_GROUND: [&str; 3] = ["земля.json", "краска.json", "линии.json"];
+        let parts: Vec<String> = OF_THE_GROUND.iter().filter_map(|name| self.land.get(*name)).map(Value::to_string).filter(|text| !matches!(text.as_str(), "[]" | "{}")).collect();
+        if parts.is_empty() {
+            return 0;
+        }
+        let mut hasher = DefaultHasher::new();
+        parts.hash(&mut hasher);
+        hasher.finish().max(1)
+    }
+    /// The map's files into a folder that is this one's alone.
+    pub fn unpack(&self, folder: &Path) -> Result<(), String> {
+        std::fs::create_dir_all(folder).map_err(|why| why.to_string())?;
+        for (name, what) in &self.land {
+            // a file from somebody else names no other place
+            if name.contains(['/', '\\', ':']) || !name.ends_with(".json") {
+                return Err("Карта сценария повреждена".to_owned());
+            }
+            std::fs::write(folder.join(name), what.to_string()).map_err(|why| why.to_string())?;
+        }
+        Ok(())
+    }
+}
+fn is_a_name(kind: &str) -> bool {
+    !kind.is_empty() && kind.chars().all(|c| c.is_ascii_alphanumeric() || "_@".contains(c))
+}
+/// The files of a map as a scenario keeps them. Its history stays at home.
+pub fn land_of(folder: &Path) -> BTreeMap<String, Value> {
+    const LEFT: &str = "история.json";
+    let files = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|file| file.path());
+    files.filter(|file| file.extension().is_some_and(|ending| ending == "json")).filter_map(|file| {
+        let name = file.file_name()?.to_string_lossy().into_owned();
+        (name != LEFT).then_some(())?;
+        Some((name, serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()?))
+    }).collect()
+}
+
+/// A scenario of the library.
+#[derive(Clone)]
+pub struct Entry {
+    pub file: PathBuf,
+    pub what: Result<Scenario, String>,
+}
+pub fn folder() -> PathBuf {
+    crate::portable_state_root().join("scenarios")
+}
+/// All of them; the tasks kept by the versions before lie where the lessons keep their files.
+pub fn all() -> Vec<Entry> {
+    let of = |folder: PathBuf| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|file| file.path());
+    let own = of(folder()).filter(|file| file.extension().is_some_and(|ending| ending.eq_ignore_ascii_case(ENDING)));
+    let old = of(super::folder().join("tasks")).filter(|file| file.to_string_lossy().ends_with(".task.txt"));
+    let mut all: Vec<Entry> = own.chain(old).filter_map(|file| Some(Entry { what: Scenario::read(&std::fs::read_to_string(&file).ok()?), file })).collect();
+    let title = |entry: &Entry| entry.what.as_ref().map_or_else(|_| entry.file.to_string_lossy().to_lowercase(), |what| what.title.to_lowercase());
+    all.sort_by_cached_key(title);
+    all
+}
+fn free(title: &str) -> PathBuf {
+    let plain: String = title.chars().map(|c| if c.is_alphanumeric() || " -_,".contains(c) { c } else { ' ' }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
+    let name = if plain.is_empty() { "Сценарий".to_owned() } else { plain };
+    (1..).map(|k| folder().join(if k == 1 { format!("{name}.{ENDING}") } else { format!("{name} {k}.{ENDING}") })).find(|file| !file.exists()).unwrap_or_default()
+}
+/// Into the library: in the place of `file`, or as a new one. An old task becomes a file of the new kind beside it.
+pub fn keep(what: &Scenario, file: Option<&Path>) -> Result<PathBuf, String> {
+    let file = file.filter(|file| file.extension().is_some_and(|ending| ending.eq_ignore_ascii_case(ENDING))).map_or_else(|| free(&what.title), Path::to_path_buf);
+    let new = file.with_extension("new");
+    std::fs::create_dir_all(folder()).and_then(|()| std::fs::write(&new, what.write())).and_then(|()| std::fs::rename(&new, &file)).map_err(|why| format!("Сценарий не сохранился: {why}"))?;
+    Ok(file)
+}
+
+/// The tasks of the versions before:
+///
+///     tank-field-task 1
+///     title ... | map own|TITLE | you 1 | ai 6 13 | goal kill 6 | goal survive | goal reach X Y R | seconds 8 | abilities 3 | place, then the units
+mod old {
+    use super::{Goal, Leader, Scenario};
+    pub const FIRST: &str = "tank-field-task 1";
+    pub fn read(text: &str) -> Option<Scenario> {
+        let mut lines = text.lines();
+        lines.next()?;
+        let mut task = Scenario { version: 1, ..Scenario::default() };
+        while let Some(line) = lines.next() {
+            let (word, rest) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
+            let words: Vec<&str> = rest.split_whitespace().collect();
+            match word {
+                "title" => task.title = rest.to_owned(),
+                "map" => task.ground = if rest == "own" { crate::engine_training::DEFAULT.to_owned() } else { super::ground_called(rest).unwrap_or_default() },
+                "you" => task.you = rest.parse().ok()?,
+                "ai" => task.leaders.push(Leader { player: words.first()?.parse().ok()?, difficulty: words.get(1)?.parse().ok()? }),
+                "seconds" => task.seconds = rest.parse().ok()?,
+                "abilities" => task.abilities = rest.parse().ok()?,
+                "goal" => task.goals.push(match words[..] {
+                    ["kill", player] => Goal::Kill { player: player.parse().ok()? },
+                    ["survive"] => Goal::Survive,
+                    ["reach", x, y, r] => Goal::Reach { zone: [x.parse().ok()?, y.parse().ok()?, r.parse().ok()?] },
+                    _ => return None,
+                }),
+                "place" => task.place = lines.by_ref().map(str::to_owned).collect(),
+                _ => {}
+            }
+        }
+        (task.is_whole().is_ok() && task.seconds > 0 && !task.place.is_empty()).then_some(task)
+    }
+}
+/// The field with this title, in the client's words or in those of the game's data.
+pub fn ground_called(title: &str) -> Option<String> {
+    let plain = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let is_it = |name: &str, slug: &str| plain(name) == plain(title) || plain(slug) == plain(title);
+    let known = crate::ui::MAPS.iter().find(|(name, slug)| is_it(name, slug)).map(|map| map.1.to_owned());
+    // maps of one name have their file's name behind it
+    let other = |field: &crate::engine_training::Field| is_it(field.name.strip_suffix(&format!(" ({})", field.slug)).unwrap_or(&field.name), &field.slug);
+    known.or_else(|| crate::engine_training::every_field().into_iter().find(other).map(|field| field.slug))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn one() -> Scenario {
+        Scenario {
+            version: VERSION, title: "Отбить лагерь".into(), note: "Держитесь у ворот".into(), ground: "tank-field".into(), you: 1, leaders: vec![Leader { player: 6, difficulty: 13 }],
+            goals: vec![Goal::Kill { player: 6 }, Goal::Hold { zone: [10.0, 20.0, 3.0], seconds: 5.0 }, Goal::Destroy { kind: "TownCannonTowerL2".into(), players: vec![12] }],
+            guard: vec![2], seconds: 30, abilities: 4,
+            steps: vec![
+                Step { when: When::Time { seconds: 3.0 }, does: Does::Say { text: "Идут".into(), seconds: 2.0 } },
+                Step { when: When::Key { combo: "F6".into() }, does: Does::Units { kind: "Footman".into(), player: 12, count: 4, at: [1.0, 2.0], attack: Some([5.0, 6.0]) } },
+            ],
+            missions: vec![Mission {
+                title: "Ганг".into(), starts: When::Enter { zone: [30.0, 40.0, 4.0] }, scene: vec![Shot { text: "Вас ждут".into(), ..Default::default() }], goals: vec![Goal::Survive, Goal::Slay { count: 2 }], seconds: 45,
+                steps: vec![Step { when: When::Time { seconds: 0.0 }, does: Does::Hunt { player: 6, prey: 1, difficulty: 14 } }, Step { when: When::Time { seconds: 0.0 }, does: Does::Bring { player: 6, to: [50.0, 50.0] } }], ..Default::default()
+            }],
+            marks: vec![Drawn { zone: true, color: 2, from: [10.0, 20.0], to: [13.0, 20.0], figure: None }],
+            place: ["look 1 - -", "hero 1 Jaina 20 30 10 1:1,4:2", "move 0 20.5 30 90", "vitals 0 100 50", "look 6 - -", "hero 6 Raynor 25 30 10", "move 0 25 30 180", "stacks 6 - 0", "unit Footman 12 4 5", "move 0 4 5 0"].map(str::to_owned).to_vec(),
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn a_file_and_back() {
+        assert_eq!(Scenario::read(&one().write()), Ok(one()));
+        assert!(Scenario::read("{}").is_err() && Scenario::read("{\"version\": 9}").is_err() && Scenario::read("").is_err());
+        assert_eq!(one().lacks(), None);
+        let mut bad = one();
+        bad.missions[0].seconds = 0;
+        assert!(bad.lacks().is_some());
+        let mut bad = one();
+        bad.place.push("open\tC:\\x\ty".into());
+        assert!(Scenario::read(&bad.write()).is_err());
+    }
+    #[test]
+    fn the_heroes_and_one_less() {
+        assert_eq!(one().heroes(), (vec![1, 6], 2));
+        assert_eq!(one().places(), vec![(1, [20.5, 30.0], 90.0), (6, [25.0, 30.0], 180.0)]);
+        let left = one().without(&[6]);
+        assert_eq!(left.place, ["look 1 - -", "hero 1 Jaina 20 30 10 1:1,4:2", "move 0 20.5 30 90", "vitals 0 100 50", "unit Footman 12 4 5", "move 0 4 5 0"]);
+        assert!(left.leaders.is_empty());
+    }
+    #[test]
+    fn an_old_task() {
+        let old = "tank-field-task 1\ntitle Убить Газлоу\nmap own\nyou 1\nai 6 13\ngoal kill 6\nseconds 8\nabilities 3\nplace\nhero 1 Jaina 20 30 10\nhero 6 Tinker 25 30 10\n";
+        let task = Scenario::read(old).unwrap();
+        assert_eq!((task.ground.as_str(), task.goals, task.seconds, task.place.len()), ("tank-field", vec![Goal::Kill { player: 6 }], 8, 2));
+    }
+}

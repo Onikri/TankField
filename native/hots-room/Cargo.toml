@@ -1,0 +1,24 @@
+[package]
+name = "hots-room"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Rooms of the network sandbox: one order of commands for everybody in a match. Knows nothing of the engine."
+
+[dependencies]
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rcgen = { version = "0.13", default-features = false, features = ["ring"] }
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time", "io-util", "signal"] }
+
+[[bin]]
+name = "room-server"
+path = "src/bin/room-server.rs"
+
+[[bin]]
+name = "room-probe"
+path = "src/bin/room-probe.rs"

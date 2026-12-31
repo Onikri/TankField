@@ -1,0 +1,12 @@
+[package]
+name = "hots-runtime"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Build-matched HotS runtime compiled directly from retail GameData"
+
+[dependencies]
+hots-formats = { path = "../hots-formats" }
+
+[dev-dependencies]
+hots-game-data = { path = "../hots-game-data" }

@@ -1,0 +1,17 @@
+[package]
+name = "bootstrap-replay"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The clean loader with a cache of catalogs and scripts"
+
+[dependencies]
+hots-bootstrap = { path = "../bootstrap" }
+hots-formats = { path = "../../hots-formats" }
+hots-game-data = { path = "../../hots-game-data" }
+hots-replay-core = { path = "../../../engine/hots-replay-core" }
+roxmltree = "0.20"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"

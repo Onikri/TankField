@@ -1,0 +1,11 @@
+.codex-local/
+.native-sdk/
+target/
+portable-dist/
+*.exe
+*.dll
+*.pdb
+*.log
+*.env
+__pycache__/
+native/*.txt

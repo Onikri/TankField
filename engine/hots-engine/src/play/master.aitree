@@ -1,0 +1,28 @@
+<tree>
+  <!-- The game's tree stays whole. Our rules (hands.rs) stand in it as nodes: `FrontStructurePosition`, which the game itself uses nowhere, with
+       LaneIndex 101: he is out of a missile's way or casts what we have begun, the tree waits; 103: is he to leave; 102: he leaves; 104: the rest. -->
+  <mod id="0404FCA4F12FA6C8">
+    <variable name="Our Point" type="Point" />
+    <insertChild id="7A4B000000000101" before="48E99A92A2A91E6A" />
+    <insertChild id="7A4B000000000110" before="84CE44909FD4D1E5" />
+    <insertChild id="7A4B000000000104" after="84CE44909FD4D1E5" />
+  </mod>
+  <node name="Busy by our word" type="FrontStructurePosition" id="7A4B000000000101"><property name="LaneIndex" valueSource="literal" value="101" /><property name="OutputPosition" value="Our Point" /></node>
+  <node name="Our retreat" type="And" id="7A4B000000000110"><insertChild id="7A4B000000000103" /><insertChild id="7A4B000000000111" /></node>
+  <node name="Is he to leave" type="FrontStructurePosition" id="7A4B000000000103"><property name="LaneIndex" valueSource="literal" value="103" /><property name="OutputPosition" value="Our Point" /></node>
+  <node name="With what helps to get away" type="Select" id="7A4B000000000111"><insertChild id="93D883AF1FB031B1" /><insertChild id="7A4B000000000102" /></node>
+  <node name="He leaves" type="FrontStructurePosition" id="7A4B000000000102"><property name="LaneIndex" valueSource="literal" value="102" /><property name="OutputPosition" value="Our Point" /><insertChild id="7A4B000000000120" /></node>
+  <node name="Our orders" type="FrontStructurePosition" id="7A4B000000000104"><property name="LaneIndex" valueSource="literal" value="104" /><property name="OutputPosition" value="Our Point" /><insertChild id="7A4B000000000120" /></node>
+  <node name="Goes there" type="HeroMoveToPoint" id="7A4B000000000120"><property name="TargetPosition" valueSource="variable" value="Our Point" /><property name="StartRange" valueSource="literal" value="0" /><property name="StopRange" valueSource="literal" value="0" /></node>
+  <!-- Gall is carried: no Hearthstone in his tree, no ways. He waits while he casts by our word, and does the rest after his own abilities. -->
+  <hero name="gall" alone="1">
+    <mod id="0404FCA4F12FA6C8">
+      <variable name="Our Point" type="Point" />
+      <insertChild id="7A4B000000000101" before="F9EBE56C73DD6A85" />
+      <insertChild id="7A4B000000000104" after="84CE44909FD4D1E5" />
+    </mod>
+    <node name="Busy by our word" type="FrontStructurePosition" id="7A4B000000000101"><property name="LaneIndex" valueSource="literal" value="101" /><property name="OutputPosition" value="Our Point" /></node>
+    <node name="Our orders" type="FrontStructurePosition" id="7A4B000000000104"><property name="LaneIndex" valueSource="literal" value="104" /><property name="OutputPosition" value="Our Point" /><insertChild id="7A4B000000000120" /></node>
+    <node name="Goes there" type="HeroMoveToPoint" id="7A4B000000000120"><property name="TargetPosition" valueSource="variable" value="Our Point" /><property name="StartRange" valueSource="literal" value="0" /><property name="StopRange" valueSource="literal" value="0" /></node>
+  </hero>
+</tree>

@@ -1,0 +1,91 @@
+[package]
+name = "tank-field-native"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Native GPU tactical replay client for Heroes of the Storm"
+build = "build.rs"
+
+[features]
+# Local sandbox executable. A normal launch goes straight to the engine's Arena.
+arena-start = ["engine"]
+# the game's own engine inside the client (Windows); built with docs/handover/client_engine.cmd, which hands its library over
+engine = ["dep:replay-analytics", "dep:hots-room", "dep:hots-map-project", "dep:hots-map-catalog", "dep:tokio"]
+# one file for a computer that has only the installed game (src/places.rs); built with docs/handover/client_standalone.cmd
+standalone = ["engine", "hots-game-data/standalone"]
+
+[dependencies]
+bytemuck = { version = "1.24", features = ["derive"] }
+eframe = { version = "0.33", default-features = false, features = ["default_fonts", "wgpu", "android-native-activity"] }
+egui-phosphor = { version = "0.11", default-features = false, features = ["regular"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+glam = { version = "0.30", features = ["bytemuck"] }
+hots-game-data = { path = "../hots-game-data" }
+hots-formats = { path = "../hots-formats" }
+# what a replay tells without the engine: who played, on what, how it ended (the list of replays, the page "Команда")
+hots-replay-card = { path = "../hots-replay-card" }
+hots-import = { path = "../hots-import", version = "=0.1.42" }
+hots-replay-core = { path = "../../engine/hots-replay-core" }
+hots-render = { path = "../hots-render" }
+image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+wgpu = { version = "27", default-features = false, features = ["angle", "dx12", "gles", "parking_lot", "std", "vulkan", "wgsl"] }
+image_dds = { version = "0.7", features = ["encode", "image"] }
+# the sandbox played together with others: only with the engine
+hots-room = { path = "../hots-room", optional = true }
+# the page "Анализ"
+replay-analytics = { path = "../replay-analytics", optional = true }
+# the maps one makes oneself
+hots-map-project = { path = "../hots-map-project", optional = true }
+hots-map-catalog = { path = "../hots-map-catalog", features = ["preview"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread"], optional = true }
+# the version eframe has: the window's messages on their way (numpad.rs)
+winit = { version = "0.30", default-features = false }
+# the version wgpu has: its Direct3D 12 device is handed over as it is
+windows = { version = "0.58", features = [
+    "Foundation_Numerics", "Win32_Foundation", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_DirectComposition", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi",
+    "Win32_Security", "Win32_System_LibraryLoader", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.15"
+log = "0.4"
+wgpu = { version = "27", default-features = false, features = ["parking_lot", "std", "vulkan", "wgsl"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "android-native-activity"] }
+
+[lib]
+name = "tank_field_native"
+path = "src/main.rs"
+crate-type = ["cdylib"]
+
+[[bin]]
+name = "tank-field-native"
+path = "src/main.rs"
+
+[package.metadata.android]
+package = "io.tankfield.native"
+apk_name = "TankField"
+build_targets = ["aarch64-linux-android"]
+assets = "android-assets/apk"
+strip = "strip"
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 35
+
+[package.metadata.android.application]
+label = "Tank Field"
+theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+extract_native_libs = true
+
+[package.metadata.android.application.activity]
+label = "Tank Field"
+orientation = "landscape"
+launch_mode = "singleTop"
+config_changes = "orientation|keyboardHidden|screenSize"
+exported = true
+resizeable_activity = true

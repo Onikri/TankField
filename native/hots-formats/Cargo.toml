@@ -1,0 +1,19 @@
+[package]
+name = "hots-formats"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Zero-copy views of Heroes of the Storm data formats"
+
+[dependencies]
+hots-game-data = { path = "../hots-game-data" }
+# match-facts (src/bin): the .hsim stream
+hots-hsim = { path = "../hots-loader/hsim" }
+thiserror = "2.0"
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] } # mpq_write
+image_dds = { version = "0.7.2", default-features = false, features = ["ddsfile"] }
+roxmltree = "0.20"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+# [сессия sim-host, 2026-12-03] replay events -> replay.sync messages (hots_replay_core::sync_checksum)
+hots-replay-core = { path = "../../engine/hots-replay-core" }

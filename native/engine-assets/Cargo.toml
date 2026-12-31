@@ -1,0 +1,9 @@
+[package]
+name = "engine-assets"
+version = "0.1.42"
+edition.workspace = true
+license.workspace = true
+description = "Immutable normalized assets and typed handles for Tank Field"
+
+[dependencies]
+glam = "0.30"
