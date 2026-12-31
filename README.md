@@ -1,8 +1,8 @@
 # Tank Field
 
-[Русский](docs/RU.md) · [English](docs/EN.md) · [Build notes](docs/BUILD.md) · [Для разработчиков](docs/dev/README.md)
+[**Все возможности**](docs/FEATURES.md) · [Русский](docs/RU.md) · [English](docs/EN.md) · [Build notes](docs/BUILD.md) · [Для разработчиков](docs/dev/README.md)
 
-[**Установить для Windows x64**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.1/TankField-Setup.exe) · [**Portable EXE**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.1/TankField.exe) · [Все файлы / All downloads](https://github.com/Onikri/TankField/releases/latest)
+[**Установить для Windows x64**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.2/TankField-Setup.exe) · [**Portable EXE**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.2/TankField.exe) · [Все файлы / All downloads](https://github.com/Onikri/TankField/releases/latest)
 
 Tank Field помогает разбирать матчи Heroes of the Storm, отрабатывать игровые ситуации и создавать собственные сценарии и карты. Для запуска нужна установленная игра.
 
@@ -11,6 +11,23 @@ Tank Field is a fan project for reviewing Heroes of the Storm replays, practicin
 [Трейлер на русском](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.1/TankField-ru.mp4) · [English trailer](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.1/TankField-en.mp4)
 
 ![Tank Field](docs/Eclipse.png)
+
+## Что можно делать в Tank Field
+
+* **Разбирать матчи.** Перемотайте реплей к нужному бою, смените камеру и проверьте, где команда потеряла опыт или позицию. Возьмите управление героем прямо из записи.
+* **Объяснять решения.** Покажите стрелкой путь отхода, измерьте расстояние и привяжите метку к герою. Сравните до пяти вариантов одного эпизода.
+* **Тренироваться.** Выберите одно из 23 упражнений или перенесите бой в лабораторию. Измените таланты, здоровье и откаты, затем запустите серию боёв.
+* **Собирать сценарии.** Задайте цель, расставьте участников, настройте маршруты, события и реакции противников.
+* **Работать с командой.** Соберите базу реплеев, распределите роли, следите за показателями игроков. Комнаты и приглашения пока экспериментальные.
+* **Создавать карты.** Измените рельеф, проведите линии, поставьте лагеря и добавьте собственные правила. Проверить карту можно прямо из редактора.
+
+[Подробное описание всех режимов, инструментов и ограничений](docs/FEATURES.md)
+
+### Установка Alpha 2
+
+Закройте старый клиент. При первой установке выберите папку, ярлыки, локальную инструкцию и тему. Обновление сохраняет папку и настройки. Для переноса сначала удалите прежнюю установку через параметры Windows. Пользовательские данные останутся в профиле.
+
+Если на поле не появляются рисунки, нажмите **2D** внизу панели рисования. При ошибке шейдера резервный режим включается автоматически.
 
 ## Разработчикам / Developer guide
 

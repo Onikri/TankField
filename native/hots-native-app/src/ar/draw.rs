@@ -724,11 +724,16 @@ fn bar(ui: &egui::Ui, engine: &mut Engine, view: &View) {
                     marks.figures.clear();
                 }
             });
+            ui.horizontal(|ui| {
+            if ui.selectable_label(engine.ar.flat, "2D").on_hover_text("Режим совместимости. Включите, если рисунки на карте не видны").clicked() {
+                engine.ar.flat ^= true;
+            }
             if kit::icon_button_sized(ui, icons::X, side, false, true, "Закрыть", None, Some("Рисунок остаётся на карте")).clicked() {
                 marks.take(marks.tool);
                 marks.tool = Tool::None;
                 marks.open = false;
             }
+            });
         });
     });
     looks(ui, engine, from + Vec2::new(2.0 * if low { 28.0 } else { 32.0 } + 28.0, 0.0), &p);

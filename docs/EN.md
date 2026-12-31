@@ -1,11 +1,13 @@
 # Tank Field • Alpha guide
 
-[Windows x64 downloads](https://github.com/Onikri/TankField/releases/tag/v0.1.0-alpha.1) · [Русский](RU.md)
+[Windows x64 downloads](https://github.com/Onikri/TankField/releases/tag/v0.1.0-alpha.2) · [Русский](RU.md)
+
+Upgrades reuse the existing folder. Uninstall the previous copy first to relocate it. Your profile is preserved. If annotations disappear, click **2D** at the bottom of the drawing toolbar.
 
 ## First launch
 
 1. Install Heroes of the Storm through Battle.net. Tank Field reads your local game assets. No source checkout is required.
-2. Choose **TankField-Setup.exe** for a per-user installation with a Start menu shortcut, or **TankField.exe** for a standalone launch. **TankField-Community.zip** contains the installer, welcome letters and a quick start note.
+2. Choose **TankField-Setup.exe** for a per-user installation with a choice of folder, shortcuts, local guide and initial theme, or **TankField.exe** for a standalone launch. **TankField-Community.zip** contains the installer, welcome letters and a quick start note.
 3. If a battleground is missing from the Battle.net cache, open it in the game once. Older replays may need an internet connection.
 4. The interface is in Russian. Press Ctrl+, for settings and themes, Ctrl+K to search commands and F1 for shortcuts.
 

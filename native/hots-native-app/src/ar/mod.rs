@@ -1,6 +1,7 @@
 //! Holograms over the match: what one draws oneself (draw.rs, figure.rs) and what the analysis knows of this very moment (fight.rs, with its
 //! panel in panel.rs). The engine draws them into its own picture (hots_play::play::ar), on its ground, behind its heroes; here they are put
 //! together once a picture. The words are the client's: the engine tells where their places are in just the picture that is shown.
+mod flat;
 pub mod choices;
 pub mod draw;
 pub mod fight;
@@ -57,6 +58,7 @@ pub struct View {
     pub whole: Rect,
     pub shown: Rect,
     size: Vec2,
+    pose: Pose,
     look: Option<Look>,
     ground: Option<Arc<Ground>>,
     /// Which way the camera is turned.
@@ -66,13 +68,28 @@ pub struct View {
 }
 impl View {
     pub fn ground_at(&self, at: Pos2) -> Option<[f32; 2]> {
-        let look = self.look?;
+
         let part = (at - self.whole.min) / self.whole.size();
-        let hit = self.ground.as_ref()?.meets(look.eye, look.way([part.x * look.size[0], part.y * look.size[1]]))?;
+        let (eye, way) = match self.look {
+            Some(l) => (l.eye,l.way([part.x*l.size[0],part.y*l.size[1]])),
+            None => (self.pose.eye, flat::ray(self.pose,part)),
+        };
+        let hit = if let Some(g) = &self.ground { g.meets(eye,way)? } else {
+            if way[2] >= -0.0001 { return None }
+            let t = (self.pose.at[2]-eye[2])/way[2];
+            [eye[0]+t*way[0],eye[1]+t*way[1],self.pose.at[2]]
+        };
         Some([hit[0], hit[1]])
     }
     pub fn at(&self, place: [f32; 2]) -> Option<Pos2> {
-        let [x, y] = self.look?.pixel(figure::height(self.ground.as_ref()?, place))?;
+        self.pixel([place[0],place[1],self.ground.as_ref().map_or(self.pose.at[2],|g|g.at(place))])
+    }
+    fn pixel(&self, point:[f32;3]) -> Option<Pos2> {
+        let Some(l) = self.look else {
+            let [x,y]=project(&self.pose,point)?;
+            return Some(self.whole.min+Vec2::new(x,y)*self.whole.size())
+        };
+        let [x,y]=l.pixel(point)?;
         Some(self.on_screen([x, y]))
     }
     fn on_screen(&self, pixel: [f32; 2]) -> Pos2 {
@@ -91,6 +108,8 @@ impl View {
 
 #[derive(Default)]
 pub struct Ar {
+    flat: bool,
+    using_flat: bool,
     pub fight: fight::Overlay,
     pub hidden: hide::Hidden,
     pub moment: moment::Moment,
@@ -103,7 +122,7 @@ impl Ar {
         let last = self.sent.back();
         let drawn = ar::DRAWN.each_ref().map(|number| number.load(std::sync::atomic::Ordering::Relaxed));
         serde_json::json!({
-            "shapes": last.map(|(scene, _)| scene.shapes.len()), "words": last.map(|(_, words)| words.iter().map(|word| word.text.clone()).collect::<Vec<_>>()), "ground": ar::ground().is_some(),
+            "flat": self.using_flat, "shapes": last.map(|(scene, _)| scene.shapes.len()), "words": last.map(|(_, words)| words.iter().map(|word| word.text.clone()).collect::<Vec<_>>()), "ground": ar::ground().is_some(),
             "pictures": drawn[0], "ms": drawn[1] as f64 / drawn[0].max(1) as f64 * 1e-6, "error": ar::ERROR.lock().unwrap_or_else(|e| e.into_inner()).clone(), "fight": self.fight.report(), "hidden": self.hidden.report(), "moment": self.moment.report(),
         })
     }
@@ -132,6 +151,7 @@ pub fn in_the_picture(ui: &mut egui::Ui, response: &egui::Response, engine: &mut
         whole,
         shown: response.rect,
         size,
+        pose: engine.shared.talk.cameras().shown,
         look: told.look,
         ground: ar::ground(),
         yaw: engine.shared.talk.cameras().shown.view().yaw,
@@ -139,7 +159,9 @@ pub fn in_the_picture(ui: &mut egui::Ui, response: &egui::Response, engine: &mut
     };
     // the engine draws its minimap into the picture itself
     let map = engine.shared.talk.layout().map.filter(|map| map.apart.is_none()).map(|map| Rect::from_two_pos(view.on_screen([map.place[0], map.place[1]]), view.on_screen([map.place[2], map.place[3]])));
-    if let Some(scene) = &told.scene {
+    let fallback = engine.ar.flat || told.look.is_none() || ar::ERROR.lock().unwrap_or_else(|e|e.into_inner()).is_some();
+    engine.ar.using_flat = fallback;
+    if let Some(scene) = told.scene.as_ref().filter(|_| !fallback) {
         let sent = &mut engine.ar.sent;
         if let Some(k) = sent.iter().position(|(one, _)| Arc::ptr_eq(one, scene)) {
             sent.drain(..k);
@@ -157,7 +179,11 @@ pub fn in_the_picture(ui: &mut egui::Ui, response: &egui::Response, engine: &mut
     if engine.lessons.choice.holds_the_picture() {
         return taken;
     }
-    ar::learn_the_ground(engine.lessons.marks.is_on() || moment::is_on(engine));
+    ar::learn_the_ground(engine.lessons.marks.is_on() || moment::is_on(engine) || !layer.shapes.is_empty() || !layer.words.is_empty());
+    if fallback {
+        flat::paint(ui,&view,&units,&layer,map);
+        layer = Layer::default();
+    }
     let scene = Scene { shapes: layer.shapes, marks: layer.words.iter().map(|word| word.place).collect() };
     let sent = &mut engine.ar.sent;
     if sent.back().is_none_or(|(last, words)| **last != scene || **words != layer.words) {

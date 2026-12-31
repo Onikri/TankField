@@ -1,4 +1,10 @@
-## Tank Field • Alpha 1
+## Tank Field • Alpha 2
+
+Мастер установки позволяет выбрать папку, ярлыки, памятку и тему. При обновлении используется прежняя папка. Добавлен резервный режим рисования. Если разметку не видно, нажмите **2D** внизу панели рисования.
+
+[Все возможности клиента](https://github.com/Onikri/TankField/blob/main/docs/FEATURES.md)
+
+Choose the install folder, shortcuts, local guide and initial theme. Updates reuse the previous folder. If annotations are invisible, select **2D** on the drawing toolbar.
 
 Для Windows x64 с установленной Heroes of the Storm. Выберите **TankField-Setup.exe** для установки или **TankField.exe** для запуска без установки. В архиве **TankField-Community.zip** есть установщик и письмо сообществу. Сборка без цифровой подписи. Сетевые функции пока экспериментальные.
 
