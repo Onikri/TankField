@@ -209,6 +209,7 @@ impl Marks {
         if figure.is_whole() {
             self.change();
             self.figures.push(figure);
+            crate::diagnostics::event(&format!("drawing committed count={}",self.figures.len()));
         }
     }
     fn next_number(&self) -> String {
@@ -402,6 +403,9 @@ pub fn in_the_picture(ui: &mut egui::Ui, response: &egui::Response, engine: &mut
         (pointer.button_pressed(PointerButton::Primary), pointer.button_down(PointerButton::Primary), pointer.button_double_clicked(PointerButton::Primary), pointer.button_pressed(PointerButton::Secondary),
             input.key_pressed(Key::Enter), input.key_pressed(Key::Backspace))
     });
+    if pressed {
+        crate::diagnostics::event(&format!("drawing click tool={:?} over_map={} ground_hit={} typing={is_typing}",marks.tool,pointer.is_some(),free.is_some()));
+    }
     let pressed = pressed && pointer.is_some();
     if response.hovered() {
         ui.ctx().set_cursor_icon(if marks.tool == Tool::Select { egui::CursorIcon::Default } else { egui::CursorIcon::Crosshair });

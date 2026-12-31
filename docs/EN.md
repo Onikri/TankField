@@ -1,8 +1,12 @@
 # Tank Field • Alpha guide
 
-[Windows x64 downloads](https://github.com/Onikri/TankField/releases/tag/v0.1.0-alpha.2) · [Русский](RU.md)
+[Windows x64 downloads](https://github.com/Onikri/TankField/releases/tag/v0.1.0-alpha.3) · [Русский](RU.md)
 
 Upgrades reuse the existing folder. Uninstall the previous copy first to relocate it. Your profile is preserved. If annotations disappear, click **2D** at the bottom of the drawing toolbar.
+
+## Error report
+
+Press **Ctrl+,** and click **Сохранить отчёт об ошибках** on the left. Send `TankField-report.txt` manually. After a crash, reopen the client once and save the report immediately. If startup fails, look for `TankField-errors.log` and `TankField-errors-before.log` in `%LOCALAPPDATA%\TankField`.
 
 ## First launch
 

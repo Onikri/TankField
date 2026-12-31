@@ -110,6 +110,7 @@ impl View {
 pub struct Ar {
     flat: bool,
     using_flat: bool,
+    diagnostic_state: Option<(bool,bool,bool,bool,bool)>,
     pub fight: fight::Overlay,
     pub hidden: hide::Hidden,
     pub moment: moment::Moment,
@@ -161,6 +162,15 @@ pub fn in_the_picture(ui: &mut egui::Ui, response: &egui::Response, engine: &mut
     let map = engine.shared.talk.layout().map.filter(|map| map.apart.is_none()).map(|map| Rect::from_two_pos(view.on_screen([map.place[0], map.place[1]]), view.on_screen([map.place[2], map.place[3]])));
     let fallback = engine.ar.flat || told.look.is_none() || ar::ERROR.lock().unwrap_or_else(|e|e.into_inner()).is_some();
     engine.ar.using_flat = fallback;
+    let active = engine.lessons.marks.is_on();
+    let state = (active, fallback, engine.ar.flat, view.look.is_some(), view.ground.is_some());
+    if engine.ar.diagnostic_state != Some(state) && (active || engine.ar.diagnostic_state.is_some_and(|s|s.0)) {
+        engine.ar.diagnostic_state = Some(state);
+        crate::diagnostics::event(&format!("drawing active={active} 2d={fallback} forced={} camera={} terrain={} size={:.0}x{:.0} scale={:.2}",state.2,state.3,state.4,size.x,size.y,ui.ctx().pixels_per_point()));
+        if let Some(e)=ar::ERROR.lock().unwrap_or_else(|e|e.into_inner()).as_ref(){
+            crate::diagnostics::failure(std::panic::Location::caller(),"Direct3D drawing",e);
+        }
+    }
     if let Some(scene) = told.scene.as_ref().filter(|_| !fallback) {
         let sent = &mut engine.ar.sent;
         if let Some(k) = sent.iter().position(|(one, _)| Arc::ptr_eq(one, scene)) {

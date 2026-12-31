@@ -1793,6 +1793,7 @@ pub fn settings_workspace(context: &egui::Context, app: &mut NativeApp) {
                             });
                         }
                     }
+                    crate::diagnostics::panel(ui);
                 });
                 ui.add_space(12.0);
                 egui::ScrollArea::vertical()

@@ -1,6 +1,7 @@
 #![cfg_attr(feature = "standalone", windows_subsystem = "windows")] // no console window; what is said goes to a journal (`journal`)
 mod embedded_assets;
 mod places;
+mod diagnostics;
 mod actor_bracket;
 mod actor_machine;
 mod automation;
@@ -165,7 +166,13 @@ fn open_runtime_log(append: bool) -> Option<BufWriter<std::fs::File>> {
         .map(|file| BufWriter::with_capacity(256 * 1024, file))
 }
 
+#[track_caller]
 fn write_runtime_log(message: &str) {
+    if message.starts_with("shutdown: eframe returned Ok") {
+        diagnostics::event("normal shutdown");
+    } else if ["failed", "error", "not started", "stopped early", "unavailable", "not done", "not sent", "Ошибка"].iter().any(|s|message.contains(*s)) {
+        diagnostics::failure(std::panic::Location::caller(),"error",message);
+    }
     let should_flush = message.starts_with("PANIC ")
         || message.starts_with("[FRAME]")
         || message.starts_with("shutdown:")
@@ -202,6 +209,7 @@ fn flush_runtime_log() {
 }
 
 fn install_runtime_diagnostics() {
+    diagnostics::start();
     let header = format!(
         "Tank Field Native runtime diagnostics 4.23.30\nexe={}\ncwd={}\n",
         std::env::current_exe()
@@ -238,6 +246,7 @@ fn install_runtime_diagnostics() {
             .map(|value| (*value).to_owned())
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "<non-string panic payload>".to_owned());
+        if let Some(at)=info.location(){ diagnostics::failure(at,"panic",&payload); }
         write_runtime_log(&format!("PANIC at {location}: {payload}"));
         flush_runtime_log();
         previous(info);
@@ -1553,6 +1562,8 @@ impl NativeApp {
             .map(|state| format!("{:?}", state.adapter.get_info().backend))
             .unwrap_or_else(|| "Недоступен".to_owned());
         if let Some(render_state) = render_state.as_ref() {
+            let gpu=render_state.adapter.get_info();
+            diagnostics::event(&format!("gpu vendor={:04x} device={:04x} backend={:?} type={:?}",gpu.vendor,gpu.device,gpu.backend,gpu.device_type));
             write_runtime_log(&format!(
                 "gpu: adapter={} backend={:?} native_bc={}",
                 render_state.adapter.get_info().name,

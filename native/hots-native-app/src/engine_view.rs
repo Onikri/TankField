@@ -741,6 +741,7 @@ fn stop_only_the_engine() {
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |why| {
         if std::thread::current().name() == Some("engine") {
+            if let Some(at)=why.location(){crate::diagnostics::failure(at,"engine panic",&why.to_string());}
             unsafe { hots_play::play::stop(&why.to_string()) }
         }
         before(why)

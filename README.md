@@ -2,7 +2,7 @@
 
 [**Все возможности**](docs/FEATURES.md) · [Русский](docs/RU.md) · [English](docs/EN.md) · [Build notes](docs/BUILD.md) · [Для разработчиков](docs/dev/README.md)
 
-[**Установить для Windows x64**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.2/TankField-Setup.exe) · [**Portable EXE**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.2/TankField.exe) · [Все файлы / All downloads](https://github.com/Onikri/TankField/releases/latest)
+[**Установить для Windows x64**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.3/TankField-Setup.exe) · [**Portable EXE**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.3/TankField.exe) · [Все файлы / All downloads](https://github.com/Onikri/TankField/releases/latest)
 
 Tank Field помогает разбирать матчи Heroes of the Storm, отрабатывать игровые ситуации и создавать собственные сценарии и карты. Для запуска нужна установленная игра.
 
@@ -23,7 +23,7 @@ Tank Field is a fan project for reviewing Heroes of the Storm replays, practicin
 
 [Подробное описание всех режимов, инструментов и ограничений](docs/FEATURES.md)
 
-### Установка Alpha 2
+### Установка Alpha 3
 
 Закройте старый клиент. При первой установке выберите папку, ярлыки, локальную инструкцию и тему. Обновление сохраняет папку и настройки. Для переноса сначала удалите прежнюю установку через параметры Windows. Пользовательские данные останутся в профиле.
 
@@ -36,6 +36,14 @@ Tank Field is a fan project for reviewing Heroes of the Storm replays, practicin
 * [Клиент и движок](docs/dev/runtime.md) · запуск, поток команд, открытие реплея, смена камеры и темы.
 * [Игровые инструменты](docs/dev/features.md) · сценарии, история карты, аналитика, комнаты и команды.
 * [Тесты и диагностика](docs/dev/testing.md) · режимы сборки, автоматизация, журналы и разбор ошибок.
+
+## Как отправить отчёт об ошибке
+
+1. Повторите проблему. Если клиент закрылся, запустите его ещё раз.
+2. Откройте настройки сочетанием **Ctrl+,** и нажмите **Сохранить отчёт об ошибках** в блоке «Диагностика» слева.
+3. В Проводнике выберите **TankField-report.txt** и отправьте его разработчику вместе с описанием того, что произошло.
+
+Если программа вообще не открывается, нажмите Win+R и введите `%LOCALAPPDATA%\TankField`. Пришлите `TankField-errors.log` и, если есть, `TankField-errors-before.log`. [Что входит в отчёт](docs/RU.md#диагностика).
 
 ## Альфа-тест / Alpha feedback
 

@@ -1,4 +1,4 @@
-﻿Tank Field  /  Windows x64
+Tank Field  /  Windows x64
 
 Выберите один вариант запуска
 • TankField.exe — переносимый клиент. Можно сохранить в любой папке.
@@ -20,3 +20,4 @@ https://creativecommons.org/licenses/by/4.0/
 Mixed with original transition effects and synchronized to video.
 
 Если не видно рисунков, нажмите «2D» внизу панели рисования. Для смены папки при обновлении сначала удалите старую версию через параметры Windows.
+Если что-то сломалось, нажмите Ctrl+, и выберите «Сохранить отчёт об ошибках» слева. Отправьте TankField-report.txt вручную. После вылета откройте клиент ещё раз и сразу сохраните отчёт.

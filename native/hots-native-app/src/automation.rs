@@ -466,6 +466,7 @@ fn run_command(
             Ok(Step::Wait(PendingWait::Screenshot(name)))
         }
         "quit" => Ok(Step::Quit),
+        "support_report" => done(crate::diagnostics::export().map_err(|e|e.to_string())?.display().to_string()),
         "log" => {
             let text = line.split_once(char::is_whitespace).map_or("", |(_, rest)| rest.trim());
             crate::write_runtime_log(&format!("[AUTOMATION] mark {text}"));
