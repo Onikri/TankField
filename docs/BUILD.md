@@ -2,6 +2,8 @@
 
 **Для запуска** достаточно готового EXE и установленной игры. Для сборки исходников альфы нужны также данные движка из этого EXE. Полная сборка в чистом окружении пока не проверена.
 
+[Developer guide in Russian](dev/README.md) · [Tests and diagnostics](dev/testing.md)
+
 ## Requirements
 
 Use a short checkout path on Windows, Rust stable x64 MSVC (1.88 or later), Python 3.11, Git, Visual Studio 2022 Build Tools with Desktop C++ and Windows SDK 10. The batch script assumes the default Build Tools location. Install NSIS 3 with makensis on PATH for the optional installer.

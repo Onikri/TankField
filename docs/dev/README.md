@@ -1,0 +1,66 @@
+# Tank Field для разработчиков
+
+Руководство по коду [Alpha 1](https://github.com/Onikri/TankField/tree/v0.1.0-alpha.1). Ссылки открывают файлы в текущей ветке. Если номера строк изменились, ищите указанное имя функции.
+
+[Сборка, тесты и диагностика](testing.md) · [Клиент, движок и реплеи](runtime.md) · [Сценарии, карты и сеть](features.md) · [Руководство игрока](../RU.md)
+
+## С чего начать
+
+| Задача | Первый файл | Где проверить результат |
+|---|---|---|
+| Изменить палитру | [theme.rs](../../native/hots-native-app/src/theme.rs), `Theme::palette` | Переключить все три темы и перезапустить клиент |
+| Добавить действие в меню | [ui.rs](../../native/hots-native-app/src/ui.rs), `PaletteAction` | Меню, поиск команд, горячая клавиша |
+| Изменить управление камерой | [engine_camera.rs](../../native/hots-native-app/src/engine_camera.rs) | Пауза, движение, возврат к игровой камере |
+| Разобраться с открытием реплея | [engine_view.rs](../../native/hots-native-app/src/engine_view.rs), `Engine::open` | События `Opening` и `Ready`, затем перемотка |
+| Изменить отчёт | [report.rs](../../native/replay-analytics/src/report.rs) | [Экран анализа](../../native/hots-native-app/src/analysis/mod.rs) |
+| Добавить цель тренировки | [scenario.rs](../../native/hots-native-app/src/engine_lessons/scenario.rs), `Goal` | Чтение старого файла, запуск, успех и провал |
+| Изменить рельеф | [sculpt.rs](../../native/hots-map-project/src/sculpt.rs) | Отмена, повтор, сохранение, тестовый матч |
+| Изменить сетевое сообщение | [wire.rs](../../native/hots-room/src/wire.rs) | Два клиента одной сборки, включая поздний вход |
+
+## Границы проекта
+
+```mermaid
+flowchart TD
+    UI["tank-field-native · egui"] --> View["Engine · engine_view.rs"]
+    View -->|Command| Play["hots_play · live.rs"]
+    Play -->|Event| View
+    Play -->|Picture| GPU["surface · D3D11 / D3D12"]
+    GPU --> UI
+    UI --> Editor["map_editor"]
+    Editor --> Project["hots-map-project"]
+    Editor -->|sync| View
+    UI --> Analysis["replay-analytics"]
+    UI --> Rooms["hots-room"]
+    UI --> Data["hots-game-data"]
+```
+
+Схема показывает связи во время работы. Фактический граф зависимостей Cargo можно получить из корня проекта без запуска игры.
+
+```powershell
+cargo metadata --locked --format-version 1 --no-deps |
+  ConvertFrom-Json | Select-Object -ExpandProperty packages |
+  Sort-Object name | Format-Table name, manifest_path
+```
+
+В [корневом workspace](../../Cargo.toml) находятся клиент и прикладные библиотеки. У [hots-engine](../../engine/hots-engine/Cargo.toml) собственный workspace. При сборке Windows-клиента [shards.py](../../decomp/scripts/port/shards.py) создаёт ещё один граф крейтов, делит сгенерированный Rust на части и собирает `libhots_play.rlib`. [Скрипт клиента](../handover/client_standalone.cmd) передаёт эту библиотеку через `--extern`. Поэтому `cargo tree` корневого проекта не показывает весь путь выполнения матча.
+
+## Где искать данные
+
+| Каталог | Обязанность |
+|---|---|
+| [hots-game-data](../../native/hots-game-data) | Поиск установки игры, доступ к хранилищу CASC и линковка CascLib |
+| [hots-formats](../../native/hots-formats) и [hots-import](../../native/hots-import) | Разбор форматов и подготовка данных для потребителей |
+| [hots-replay-card](../../native/hots-replay-card) | Краткая информация об участниках реплея |
+| [hots-replay-core](../../engine/hots-replay-core/src/lib.rs) | Модули модели симуляции. Блок `legacy` за `cfg(any())` исключён из компиляции |
+| [hots-loader](../../native/hots-loader) | Загрузка, обработка тактов и представление данных HSIM |
+| [hots-engine/src/play](../../engine/hots-engine/src/play) | Исполнение матча, камера, ввод, перемотка и вывод кадра |
+| [hots-map-catalog](../../native/hots-map-catalog) | Каталог карт и их представление |
+| [hots-map-project](../../native/hots-map-project) | Сохраняемая модель авторской карты, история и проверка |
+| [replay-analytics](../../native/replay-analytics/src) | Метрики, отчёты и оценки боёв |
+
+## Перед отправкой изменений
+
+1. Укажите версию клиента, сборку HotS и режим запуска. Для реплея добавьте номер такта или время события.
+2. Опишите наблюдаемое поведение до и после изменения. Для графики приложите снимки одного ракурса и такта.
+3. Укажите выполненные проверки. Отдельно отметьте, запускали ли вы клиент с движком, стандартные тесты Rust или сетевую сессию.
+4. Просмотрите `git diff --cached --stat`. Не прикладывайте к публичному обсуждению ключи, приглашения в комнаты, дампы, персональные данные или чужие реплеи без разрешения.
