@@ -179,7 +179,7 @@ float4 decal_ps(V i) : SV_Target {
         float l = length(q), d = l - r;
         float4 face = faces.SampleLevel(smooth_sampler, float3(float2(dot(q, across), -dot(q, away)) / (2 * r) + 0.5, s.turn.y), 0);
         float inside = 1 - smoothstep(-px, px, d);
-        o = over(float4(face.rgb * face.a, face.a), float4(0.02, 0.03, 0.06, 0.85)) * inside;
+        o = float4(face.rgb * face.a, face.a) * inside;
         o = over(stroke_of(abs(d), wide, px, s.color, glow), o);
     }
     o *= there * s.more.w;

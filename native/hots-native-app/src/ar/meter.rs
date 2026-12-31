@@ -2,6 +2,47 @@ use super::{egui, Color32, Engine, View};
 use hots_play::play::{combat, live::Command};
 use std::collections::BTreeMap;
 
+// Effects can carry extra suffixes (e.g. RighteousnessExpirationDamage)
+// and omit the hero prefix used by the button catalog.
+fn effect_label(id: &str, hero: &str) -> &'static str {
+    if id.starts_with("RegenGlobe") {
+        return "Сфера регенерации";
+    }
+    if id.contains("BasicAttack") || id.ends_with("WeaponDamage") {
+        return "Автоатака";
+    }
+    let mut stem = id;
+    while stem.len() >= 4 {
+        for key in [stem.to_owned(), format!("{hero}{stem}")] {
+            if let Some(name) = crate::game_ui_catalog::ability_name(&key)
+                .or_else(|| crate::game_ui_catalog::talent(&key).map(|t| t.name.as_str()))
+                .filter(|name| !name.is_empty())
+            {
+                return name;
+            }
+        }
+        let Some((end, _)) = stem
+            .char_indices()
+            .rev()
+            .find(|(_, c)| c.is_ascii_uppercase())
+        else {
+            break;
+        };
+        stem = &stem[..end];
+    }
+    if id.starts_with("ElDruinsMight") {
+        "Мощь Эл’друина"
+    } else if id.starts_with("Righteousness") {
+        "Праведность"
+    } else if id.contains("DivineStar") {
+        "Божественная звезда"
+    } else if id.is_empty() {
+        "Без эффекта"
+    } else {
+        "Прочий эффект"
+    }
+}
+
 #[derive(Default, Clone)]
 struct Score {
     start: u32,
@@ -39,6 +80,8 @@ pub(super) struct Meter {
     running: bool,
     player: u8,
     tag: u32,
+    hero: String,
+    labels: BTreeMap<String, &'static str>,
     last: u32,
     score: Score,
     previous: Option<Score>,
@@ -180,10 +223,10 @@ pub(super) fn show(ui: &mut egui::Ui, engine: &mut Engine, v: &View) {
             .order(egui::Order::Foreground)
             .open(&mut open)
             .default_pos(egui::pos2(
-                ctx.content_rect().right() - 246.,
+                ctx.content_rect().right() - 326.,
                 v.shown.top() + 74.,
             ))
-            .default_width(222.)
+            .default_width(302.)
             .resizable(false)
             .show(ctx, |ui| {
                 let s = &m.score;
@@ -206,41 +249,51 @@ pub(super) fn show(ui: &mut egui::Ui, engine: &mut Engine, v: &View) {
                 if selected.is_none() && !m.running {
                     ui.label("Выберите героя для замера");
                 }
-                egui::Grid::new("meter-values")
-                    .min_col_width(46.)
-                    .striped(true)
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                    .max_height((ctx.content_rect().height() - 148.).clamp(96., 460.))
                     .show(ui, |ui| {
-                        ui.weak("Показатель");
-                        ui.weak("Всего");
-                        ui.weak("В сек.");
-                        ui.end_row();
-                        for (i, label) in [
-                            "Урон нанесён",
-                            "Урон получен",
-                            "Лечение выдано",
-                            "Лечение получено",
-                            "Поглощено",
-                        ]
-                        .iter()
-                        .enumerate()
-                        {
-                            ui.label(*label);
-                            ui.monospace(format!("{:.0}", s.totals[i]));
-                            ui.monospace(format!("{:.1}", s.rate(i)));
-                            ui.end_row();
+                        ui.set_width(ui.available_width());
+                        egui::Grid::new("meter-values")
+                            .min_col_width(46.)
+                            .striped(true)
+                            .show(ui, |ui| {
+                                ui.weak("Показатель");
+                                ui.weak("Всего");
+                                ui.weak("В сек.");
+                                ui.end_row();
+                                for (i, label) in [
+                                    "Урон нанесён",
+                                    "Урон получен",
+                                    "Лечение выдано",
+                                    "Лечение получено",
+                                    "Поглощено",
+                                ]
+                                .iter()
+                                .enumerate()
+                                {
+                                    ui.label(*label);
+                                    ui.monospace(format!("{:.0}", s.totals[i]));
+                                    ui.monospace(format!("{:.1}", s.rate(i)));
+                                    ui.end_row();
+                                }
+                            });
+                        if let Some(old) = &m.previous {
+                            ui.separator();
+                            ui.strong(format!("Прошлый замер · {:.1} с", old.seconds()));
+                            ui.label(format!(
+                                "Урон   {:.0}   ·   {:.1} в сек.",
+                                old.totals[0],
+                                old.rate(0)
+                            ));
+                            ui.label(format!(
+                                "Лечение   {:.0}   ·   {:.1} в сек.",
+                                old.totals[2],
+                                old.rate(2)
+                            ));
                         }
-                    });
-                if let Some(old) = &m.previous {
-                    ui.small(format!(
-                        "Прошлый замер   {:.1} DPS   ·   {:.1} HPS",
-                        old.rate(0),
-                        old.rate(2)
-                    ));
-                }
-                ui.collapsing("По эффектам и целям", |ui| {
-                    egui::ScrollArea::vertical()
-                        .max_height(130.)
-                        .show(ui, |ui| {
+                        ui.collapsing("По способностям и целям", |ui| {
                             let totals = |n: &[f32; 2]| match (n[0] > 0., n[1] > 0.) {
                                 (true, true) => format!("{:.0} урона / {:.0} лечения", n[0], n[1]),
                                 (_, true) => format!("{:.0} лечения", n[1]),
@@ -248,14 +301,12 @@ pub(super) fn show(ui: &mut egui::Ui, engine: &mut Engine, v: &View) {
                             };
                             for (k, n) in &s.effects {
                                 let n = totals(n);
-                                ui.label(format!(
-                                    "{}   {n}",
-                                    if k.is_empty() {
-                                        "Без эффекта"
-                                    } else {
-                                        k
-                                    }
-                                ));
+                                let name = m
+                                    .labels
+                                    .entry(k.clone())
+                                    .or_insert_with(|| effect_label(k, &m.hero));
+                                ui.label(format!("{}   {n}", *name))
+                                    .on_hover_text(k.as_str());
                             }
                             for (tag, n) in &s.targets {
                                 let n = totals(n);
@@ -268,50 +319,52 @@ pub(super) fn show(ui: &mut egui::Ui, engine: &mut Engine, v: &View) {
                                 ui.label(format!("{name} #{tag}   {n}"));
                             }
                         });
-                });
-                if can_place {
-                    ui.collapsing("Манекены", |ui| {
-                        ui.label("Выберите тип и нажмите на карту");
-                        ui.small(
+                        if can_place {
+                            ui.collapsing("Манекены", |ui| {
+                                ui.label("Выберите тип и нажмите на карту");
+                                ui.small(
                             "Учитываются попадания выбранного игрока. ПКМ завершает расстановку.",
                         );
-                        let blue = selected.is_none_or(|u| u.player <= 5);
-                        ui.horizontal(|ui| {
-                            for (label, ally) in [("Противник", false), ("Союзник", true)]
-                            {
-                                if ui.button(label).clicked() {
-                                    engine.tactics.placing = Some(crate::engine_ui::Aim::Unit {
-                                        kind: "TargetHeroDummy".into(),
-                                        player: if blue == ally { 11 } else { 12 },
-                                    });
+                                let blue = selected.is_none_or(|u| u.player <= 5);
+                                ui.horizontal(|ui| {
+                                    for (label, ally) in [("Противник", false), ("Союзник", true)]
+                                    {
+                                        if ui.button(label).clicked() {
+                                            engine.tactics.placing =
+                                                Some(crate::engine_ui::Aim::Unit {
+                                                    kind: "TargetHeroDummy".into(),
+                                                    player: if blue == ally { 11 } else { 12 },
+                                                });
+                                        }
+                                    }
+                                });
+                                if ui.button("Снизить HP союзных до 20%").clicked()
+                                {
+                                    for u in &targets {
+                                        if (u.player == 11 && blue) || (u.player == 12 && !blue) {
+                                            engine.send(Command::Vitals {
+                                                unit: u.tag,
+                                                life: u.life_max * 0.2,
+                                                energy: u.energy,
+                                            });
+                                        }
+                                    }
                                 }
-                            }
-                        });
-                        if ui.button("Снизить HP союзных до 20%").clicked() {
-                            for u in &targets {
-                                if (u.player == 11 && blue) || (u.player == 12 && !blue) {
-                                    engine.send(Command::Vitals {
-                                        unit: u.tag,
-                                        life: u.life_max * 0.2,
-                                        energy: u.energy,
-                                    });
-                                }
-                            }
-                        }
-                        ui.add(egui::Slider::new(&mut m.reset, 2..=20).text("Пауза, с"));
-                        ui.small("Новая серия с первого попадания после паузы");
-                        ui.separator();
-                        ui.label("Модель цели");
-                        ui.add(egui::Slider::new(&mut m.hp, 500..=30000).text("HP"));
-                        ui.add(egui::Slider::new(&mut m.armor, -25..=75).text("Броня"));
-                        ui.small(
+                                ui.add(egui::Slider::new(&mut m.reset, 2..=20).text("Пауза, с"));
+                                ui.small("Новая серия с первого попадания после паузы");
+                                ui.separator();
+                                ui.label("Модель цели");
+                                ui.add(egui::Slider::new(&mut m.hp, 500..=30000).text("HP"));
+                                ui.add(egui::Slider::new(&mut m.armor, -25..=75).text("Броня"));
+                                ui.small(
                             "Оценка остатка HP при постоянной броне. На игровой урон не влияет.",
                         );
-                        if ui.button("Сбросить серии").clicked() {
-                            m.dummies.clear();
+                                if ui.button("Сбросить серии").clicked() {
+                                    m.dummies.clear();
+                                }
+                            });
                         }
                     });
-                }
             });
         m.open = open;
         if !open {
@@ -332,6 +385,14 @@ pub(super) fn show(ui: &mut egui::Ui, engine: &mut Engine, v: &View) {
                 ..Default::default()
             };
             m.dummies.clear();
+            let kind = seen.kinds.get(&u.kind);
+            m.hero = engine
+                .tactics
+                .hero_of(kind)
+                .or(kind)
+                .cloned()
+                .unwrap_or_default();
+            m.labels.clear();
             m.tag = u.tag;
             m.player = u.player;
             m.running = true;
@@ -339,4 +400,51 @@ pub(super) fn show(ui: &mut egui::Ui, engine: &mut Engine, v: &View) {
         }
     }
     engine.ar.meter = m;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn russian_effects() {
+        for (id, hero) in [
+            ("ElDruinsMightDamage", "Tyrael"),
+            ("RighteousnessExpirationDamage", "Tyrael"),
+            ("AnduinDivineStarHeal", "Anduin"),
+            ("RegenGlobePickupPercentModifyCreateHealer", ""),
+        ] {
+            let name = effect_label(id, hero);
+            assert_ne!(name, "Прочий эффект");
+            assert!(name.chars().any(|c| ('А'..='я').contains(&c)));
+        }
+    }
+
+    #[test]
+    fn previous_keeps_damage_and_healing() {
+        let mut score = Score {
+            end: 32,
+            ..Default::default()
+        };
+        for (heal, amount) in [(true, 20.), (false, 60.)] {
+            score.count(
+                &combat::Hit {
+                    tick: 16,
+                    victim: 1,
+                    source: 2,
+                    player: 1,
+                    heal,
+                    amount,
+                    absorbed: 0.,
+                    effect: "AnduinDivineStar".into(),
+                },
+                true,
+                false,
+            );
+        }
+        let old = std::mem::take(&mut score);
+        assert_eq!((old.rate(0), old.rate(2)), (30., 10.));
+        assert_eq!(old.effects["AnduinDivineStar"], [60., 20.]);
+        assert_eq!(score.totals, [0.; 5]);
+    }
 }

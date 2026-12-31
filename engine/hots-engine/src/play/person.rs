@@ -130,15 +130,20 @@ static mut GOES_ON: Option<&'static Port> = None;
 /// `869ef0(panel, {unit, text, its length}, clock)`: the frame of a unit's bars and name in a panel, made when there is none; those that were not asked
 /// for in a picture go (0x869bb0). The panel over the world (vtable 0x267dde0) asks for it in 0x869910 and does not look at the answer.
 const STATUS_OF: u32 = 0x869ef0;
-const OVER_THE_WORLD: u64 = 0x267dde0;
+pub(crate) const OVER_THE_WORLD: u64 = 0x267dde0;
 static mut STATUS: Option<&'static Port> = None;
 
 /// Who is not to be seen, a bit for each player: all of him, or only his effects. Only the picture changes; the match does not hear of it.
 static WHOLE: AtomicU16 = AtomicU16::new(0);
 static EFFECTS: AtomicU16 = AtomicU16::new(0);
-pub fn hide(whole: u16, effects: u16) { WHOLE.store(whole, Ordering::Relaxed); EFFECTS.store(effects, Ordering::Relaxed) }
+static DIVINE_STAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn hide(whole: u16, effects: u16, divine_star: bool) {
+    DIVINE_STAR.store(divine_star, Ordering::Relaxed);
+    WHOLE.store(whole, Ordering::Relaxed);
+    EFFECTS.store(effects, Ordering::Relaxed);
+}
 /// The models of the players that are not drawn in this picture, and their units that would be seen in it.
-static mut THEIRS: Vec<(u32, u64, u8)> = Vec::new();
+static mut THEIRS: Vec<(u32, u64, u8, u32)> = Vec::new();
 static mut WOULD: Vec<u32> = Vec::new();
 /// Whether a hidden unit would be seen now: what the fog hides is not told either.
 pub(crate) unsafe fn would_be_seen(tag: u32) -> bool { (*std::ptr::addr_of!(WOULD)).contains(&tag) }
@@ -150,9 +155,13 @@ pub unsafe fn takes(p: &'static Port) -> Option<&'static Port> {
 }
 unsafe fn status_of(args: &[u64]) -> u64 {
     let whole = WHOLE.load(Ordering::Relaxed);
-    if whole != 0 && r64(args[0]).wrapping_sub(BASE) == OVER_THE_WORLD {
+    if r64(args[0]).wrapping_sub(BASE) == OVER_THE_WORLD {
         let unit = r64(args[1]);
         if unit != 0 && r8(unit + 0x44) < 16 && whole >> r8(unit + 0x44) & 1 != 0 { return 0 }
+        let tag = if unit == 0 { 0 } else { r32(unit + 0x10) };
+        let frame = (STATUS.unwrap().run)(args);
+        if frame != 0 && tag != 0 { super::super::screen::status_unit(frame, tag) }
+        return frame
     }
     (STATUS.unwrap().run)(args)
 }
@@ -163,11 +172,14 @@ unsafe fn without_them() {
     let hidden = &mut *std::ptr::addr_of_mut!(THEIRS);
     let first = hidden.is_empty(); // the scene may go on more than once for a picture
     if first { would.clear() }
-    for (id, v, unit) in show::of_the_players(whole, effects) {
+    for (id, v, unit) in show::of_the_players(whole, effects, DIVINE_STAR.load(Ordering::Relaxed)) {
         let shown = r8(v + 0xa9);
         if shown & 3 == 0 { continue }
         w8(v + 0xa9, shown & !3);
-        hidden.push((id, v, shown & 3));
+        // Suppress opacity too for passes that ignore the visibility bits.
+        let opacity = r32(v + 0x578);
+        w32(v + 0x578, 0);
+        hidden.push((id, v, shown & 3, opacity));
         if shown & 3 == 3 && unit != 0 && !would.contains(&unit) { would.push(unit) }
     }
 }
@@ -187,7 +199,12 @@ unsafe fn without_him(args: &[u64]) -> u64 {
 /// The picture is made: all is as it was. A visual may have gone with this very picture (an effect that is over), and its memory may be
 /// somebody else's by now: only what is still the unit's gets its bits back.
 pub unsafe fn done() {
-    for (id, v, shown) in (*std::ptr::addr_of_mut!(THEIRS)).drain(..) { if show::is_still(id, v) { w8(v + 0xa9, r8(v + 0xa9) | shown) } }
+    for (id, v, shown, opacity) in (*std::ptr::addr_of_mut!(THEIRS)).drain(..).rev() {
+        if show::is_still(id, v) {
+            w8(v + 0xa9, r8(v + 0xa9) | shown);
+            if r32(v + 0x578) == 0 { w32(v + 0x578, opacity) }
+        }
+    }
     let hidden = &mut *std::ptr::addr_of_mut!(HIDDEN);
     if hidden.is_empty() { return }
     let still = show::of_the_unit(OF);

@@ -437,6 +437,14 @@ pub unsafe fn frame_draws(c: u64, how: u64) {
     DRAWN[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     DRAWN[1].fetch_add(super::surface::now() - began, std::sync::atomic::Ordering::Relaxed);
 }
+pub(super) unsafe fn status_anchor(tag: u32) -> Option<[f32; 2]> {
+    let look = (*std::ptr::addr_of!(NOW)).as_ref()?.look?;
+    let xy = look::drawn_at(tag)?;
+    let height = (*std::ptr::addr_of!(LAND)).as_ref().filter(|l| l.all)
+        .map_or(super::surface::camera::NOW.shown.at[2], |l| l.ground.at(xy));
+    look.pixel([xy[0], xy[1], height])
+}
+
 /// The picture goes to the client: what it was made with. The next one begins.
 pub unsafe fn told() -> Told {
     (SCENE, COPIED) = (0, false);
@@ -511,7 +519,8 @@ for m in scene.marks.iter().filter(|m| m.unit != 0) { if let Some(u) = look::dra
             Form::Ruler { from, to } => { let (Some(a), Some(b)) = (seat(from), seat(to)) else { continue }; row.head[0] = 4; put(&mut row, a, 0.0); row.b = [b[0], b[1], b[2], s.width]; vec![[a[0], a[1]], [b[0], b[1]]] }
             Form::Cross { at, radius } => { let Some(at) = seat(at) else { continue }; row.head[0] = 5; put(&mut row, at, *radius); vec![[at[0] - radius, at[1] - radius], [at[0] + radius, at[1] + radius]] }
             Form::Face { at, radius, number, yaw } => {
-                if at.unit != 0 && !super::surface::person::would_be_seen(at.unit) { continue }
+                // The replacement portrait belongs on the tactical map only.
+                if !super::surface::eyes::is_main() || at.unit != 0 && !super::surface::person::would_be_seen(at.unit) { continue }
                 let Some(at) = seat(at) else { continue };
                 (row.head[0], row.turn[0], row.turn[1]) = (6, *yaw, *number as f32);
                 put(&mut row, at, *radius);

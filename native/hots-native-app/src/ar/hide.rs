@@ -50,11 +50,23 @@ impl Hidden {
 /// The engine hears who is hidden; their pictures come onto the ground.
 pub fn in_the_picture(engine: &Engine, view: &View, layer: &mut Layer) {
     let hidden = &engine.ar.hidden;
-    person::hide(hidden.heroes, hidden.effects);
-    if hidden.heroes == 0 {
+    if hidden.nobody() {
+        person::hide(0, 0, false);
         return;
     }
     let seen = engine.seen();
+    // A hit on another unit does not identify the caster. In a mirror match
+    // filter such hits only when all Anduins have their effects switched off.
+    let mut anduins = 0u16;
+    for unit in seen.units.iter().filter(|u| (1..=10).contains(&u.player)) {
+        let kind = seen.kinds.get(&unit.kind);
+        if kind.is_some_and(|k| k.eq_ignore_ascii_case("HeroAnduin"))
+            || engine.tactics.hero_of(kind).is_some_and(|id| id.eq_ignore_ascii_case("Anduin")) {
+            anduins |= 1 << unit.player;
+        }
+    }
+    let star = anduins != 0 && anduins & !(hidden.heroes | hidden.effects) == 0;
+    person::hide(hidden.heroes, hidden.effects, star);
     for player in (1..=10u8).filter(|player| hidden.hero(*player)) {
         let Some(tag) = engine_ui::hero_of_player(engine, player).filter(|tag| seen.units.iter().any(|unit| unit.tag == *tag && unit.alive)) else { continue };
         let color = super::figure::rgba(super::fight::side(if player <= 5 { 1 } else { 2 }));
