@@ -328,6 +328,7 @@ impl Engine {
         self.open_now(replay, sandbox);
     }
     fn open_now(&mut self, replay: &Path, sandbox: bool) {
+        self.ar.reset_meter();
         self.preparing = None;
         self.file = replay.file_name().unwrap_or_default().to_string_lossy().into_owned();
         crate::write_runtime_log(&format!("[ENGINE] opens {}{}", self.file, if sandbox { ", as a sandbox" } else { "" }));

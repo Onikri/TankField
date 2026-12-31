@@ -2,7 +2,7 @@
 
 [**Все возможности**](docs/FEATURES.md) · [Русский](docs/RU.md) · [English](docs/EN.md) · [Build notes](docs/BUILD.md) · [Для разработчиков](docs/dev/README.md)
 
-[**Установить для Windows x64**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.3/TankField-Setup.exe) · [**Portable EXE**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.3/TankField.exe) · [Все файлы / All downloads](https://github.com/Onikri/TankField/releases/latest)
+[**Установить для Windows x64**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.4/TankField-Setup.exe) · [**Portable EXE**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.4/TankField.exe) · [Все файлы / All downloads](https://github.com/Onikri/TankField/releases/latest)
 
 Tank Field помогает разбирать матчи Heroes of the Storm, отрабатывать игровые ситуации и создавать собственные сценарии и карты. Для запуска нужна установленная игра.
 
@@ -11,6 +11,10 @@ Tank Field is a fan project for reviewing Heroes of the Storm replays, practicin
 [Трейлер на русском](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.1/TankField-ru.mp4) · [English trailer](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.1/TankField-en.mp4)
 
 ![Tank Field](docs/Eclipse.png)
+
+## Боевой счётчик и манекены
+
+Нажмите **F9** в матче, проведите комбинацию и снова нажмите **F9**. В окне останутся урон, лечение и поглощение за выбранный отрезок. В песочнице раскройте **Манекены**, выберите сторону и щёлкните на карте. [Как сравнить попытки и проверить лечение](docs/FEATURES.md#боевой-счётчик)
 
 ## Что можно делать в Tank Field
 
@@ -23,7 +27,7 @@ Tank Field is a fan project for reviewing Heroes of the Storm replays, practicin
 
 [Подробное описание всех режимов, инструментов и ограничений](docs/FEATURES.md)
 
-### Установка Alpha 3
+### Установка Alpha 4
 
 Закройте старый клиент. При первой установке выберите папку, ярлыки, локальную инструкцию и тему. Обновление сохраняет папку и настройки. Для переноса сначала удалите прежнюю установку через параметры Windows. Пользовательские данные останутся в профиле.
 

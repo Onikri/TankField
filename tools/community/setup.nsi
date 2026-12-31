@@ -18,12 +18,12 @@ OutFile "${DIST}\TankField-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Tank Field"
 RequestExecutionLevel user
 SetCompressor /FINAL zlib
-BrandingText "Tank Field   /   Alpha 3"
-VIProductVersion "0.1.0.3"
+BrandingText "Tank Field   /   Alpha 4"
+VIProductVersion "0.1.0.4"
 VIAddVersionKey /LANG=1049 "ProductName" "Tank Field"
 VIAddVersionKey /LANG=1049 "FileDescription" "Установщик Tank Field"
-VIAddVersionKey /LANG=1049 "FileVersion" "0.1.0.3"
-VIAddVersionKey /LANG=1049 "ProductVersion" "0.1.0.3"
+VIAddVersionKey /LANG=1049 "FileVersion" "0.1.0.4"
+VIAddVersionKey /LANG=1049 "ProductVersion" "0.1.0.4"
 VIAddVersionKey /LANG=1049 "LegalCopyright" "Onikri"
 
 Var Previous
@@ -135,7 +135,7 @@ Section "Клиент Tank Field" Core
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors failed
   WriteRegStr HKCU "${APPKEY}" "DisplayName" "${APPNAME}"
-  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.1.0-alpha.3"
+  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.1.0-alpha.4"
   WriteRegStr HKCU "${APPKEY}" "Publisher" "Onikri"
   WriteRegStr HKCU "${APPKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${APPKEY}" "DisplayIcon" "$INSTDIR\TankField.exe"

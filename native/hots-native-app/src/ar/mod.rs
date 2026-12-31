@@ -2,6 +2,7 @@
 //! panel in panel.rs). The engine draws them into its own picture (hots_play::play::ar), on its ground, behind its heroes; here they are put
 //! together once a picture. The words are the client's: the engine tells where their places are in just the picture that is shown.
 mod flat;
+mod meter;
 pub mod choices;
 pub mod draw;
 pub mod fight;
@@ -108,6 +109,7 @@ impl View {
 
 #[derive(Default)]
 pub struct Ar {
+    meter: meter::Meter,
     flat: bool,
     using_flat: bool,
     diagnostic_state: Option<(bool,bool,bool,bool,bool)>,
@@ -119,11 +121,13 @@ pub struct Ar {
     sent: VecDeque<(Arc<Scene>, Arc<Vec<Word>>)>,
 }
 impl Ar {
+    pub fn toggle_meter(&mut self){ self.meter.request=true; }
+    pub fn reset_meter(&mut self){ self.meter=Default::default();drop(hots_play::play::combat::meter(false)); }
     pub fn report(&self) -> serde_json::Value {
         let last = self.sent.back();
         let drawn = ar::DRAWN.each_ref().map(|number| number.load(std::sync::atomic::Ordering::Relaxed));
         serde_json::json!({
-            "flat": self.using_flat, "shapes": last.map(|(scene, _)| scene.shapes.len()), "words": last.map(|(_, words)| words.iter().map(|word| word.text.clone()).collect::<Vec<_>>()), "ground": ar::ground().is_some(),
+            "meter":self.meter.report(), "flat": self.using_flat, "shapes": last.map(|(scene, _)| scene.shapes.len()), "words": last.map(|(_, words)| words.iter().map(|word| word.text.clone()).collect::<Vec<_>>()), "ground": ar::ground().is_some(),
             "pictures": drawn[0], "ms": drawn[1] as f64 / drawn[0].max(1) as f64 * 1e-6, "error": ar::ERROR.lock().unwrap_or_else(|e| e.into_inner()).clone(), "fight": self.fight.report(), "hidden": self.hidden.report(), "moment": self.moment.report(),
         })
     }
@@ -158,6 +162,7 @@ pub fn in_the_picture(ui: &mut egui::Ui, response: &egui::Response, engine: &mut
         yaw: engine.shared.talk.cameras().shown.view().yaw,
         below: (engine.shared.talk.layout().portraits / size.y * whole.height() - (response.rect.top() - whole.top())).max(0.0),
     };
+    meter::show(ui,engine,&view);
     // the engine draws its minimap into the picture itself
     let map = engine.shared.talk.layout().map.filter(|map| map.apart.is_none()).map(|map| Rect::from_two_pos(view.on_screen([map.place[0], map.place[1]]), view.on_screen([map.place[2], map.place[3]])));
     let fallback = engine.ar.flat || told.look.is_none() || ar::ERROR.lock().unwrap_or_else(|e|e.into_inner()).is_some();

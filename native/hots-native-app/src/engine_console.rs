@@ -186,6 +186,7 @@ fn transport(ui: &mut egui::Ui, engine: &mut Engine) -> bool {
     let from = ui.cursor().left();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
+        if ui.small_button("F9").on_hover_text("Боевой счётчик • начать или остановить замер").clicked(){engine.ar.toggle_meter();}
         let playing = engine.playing;
         if kit::icon_button(ui, if playing { icons::PAUSE } else { icons::PLAY }, playing, true, if playing { "Пауза" } else { "Дальше" }, Some("P")).clicked() {
             engine.send(if playing { Command::Pause } else { Command::Play });

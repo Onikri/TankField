@@ -1,5 +1,5 @@
 //! Who did what to whom, for the analysis of a match (native/replay-analytics): every damage and heal the engine reports to its own triggers,
-//! what each side sees, and the heroes' weapons and speeds. Only with PLAY_COMBAT=1; without it no port is replaced and no file is written.
+//! what each side sees, and the heroes' weapons and speeds. File capture requires PLAY_COMBAT=1. The interactive meter only uses a bounded in-memory queue.
 //! Nothing is changed: the two senders are heard before they run, everything else is read. What has to be asked by the script's natives
 //! that make objects (the data, the passable ground) is asked after the last loop.
 //!
@@ -59,13 +59,12 @@ pub static mut OVER: u32 = 0;
 
 /// For the table of ports: the two senders are heard.
 pub unsafe fn takes(p: &'static Port) -> Option<&'static Port> {
-    if !on() { return None }
+    if !on() && p.rva != DAMAGE && p.rva != HEAL { return None }
     if let Some(k) = STATS.iter().position(|r| *r == p.rva) {
         TELLERS[k] = Some(p);
         let run = [begun as unsafe fn(&[u64]) -> u64, number, fixed, text, sent][k];
         return Some(Box::leak(Box::new(Port { rva: p.rva, name: p.name, args: p.args, result: p.result, floats: p.floats, float_result: p.float_result, run })));
     }
-    if !fights() { return None }
     let (k, run): (usize, unsafe fn(&[u64]) -> u64) = match p.rva { DAMAGE => (0, damage), HEAL => (1, heal), _ => return None };
     SENDERS[k] = Some(p);
     Some(Box::leak(Box::new(Port { rva: p.rva, name: p.name, args: p.args, result: p.result, floats: p.floats, float_result: p.float_result, run })))
@@ -97,7 +96,33 @@ unsafe fn source(reference: u64) -> (u32, u8) {
     let tag = if r8(reference + 0x20) & 0x40 != 0 { r32(reference) } else { 0 };
     (tag, call(Place::Rva(PLAYER_OF), &[reference]) as u8)
 }
+#[derive(Debug)]
+pub struct Hit {
+    pub tick:u32, pub victim:u32, pub source:u32, pub player:u8,
+    pub heal:bool, pub amount:f32, pub absorbed:f32, pub effect:String,
+}
+use std::sync::{Mutex,atomic::{AtomicBool,Ordering}};
+static METER:AtomicBool=AtomicBool::new(false);
+static HITS:Mutex<Vec<Hit>>=Mutex::new(Vec::new());
+pub fn meter(active:bool)->Vec<Hit>{
+    METER.store(active,Ordering::Relaxed);
+    let mut hits=HITS.lock().unwrap_or_else(|e|e.into_inner());
+    std::mem::take(&mut *hits)
+}
+unsafe fn observe(e:u64,heal:bool){
+    if !METER.load(Ordering::Relaxed) || (heal && r32(e+0x50)!=0) {return}
+    let amount=(r32(e+if heal{0x58}else{0x34}) as i32).max(0) as f32/4096.;
+    let absorbed=if heal{0.}else{(r32(e+0x38) as i32).max(0) as f32/4096.};
+    if amount+absorbed<=0. {return}
+    let (source,player)=source(e+if heal{0x28}else{0x50});
+    let effect=name_of(r64(e+if heal{0x68}else{0x90}));
+    let hit=Hit{tick:super::LOOP,victim:r32(e+0x24),source,player,heal,amount,absorbed,effect};
+    let mut hits=HITS.lock().unwrap_or_else(|e|e.into_inner());
+    if hits.len()<32768 {hits.push(hit)}
+}
 unsafe fn damage(args: &[u64]) -> u64 {
+    observe(args[0],false);
+    if !fights() { return (SENDERS[0].unwrap().run)(args) }
     let (e, c) = (args[0], combat());
     let effect = c.effect(r64(e + 0x90));
     let (tag, player) = source(e + 0x50);
@@ -110,6 +135,8 @@ unsafe fn damage(args: &[u64]) -> u64 {
     (SENDERS[0].unwrap().run)(args)
 }
 unsafe fn heal(args: &[u64]) -> u64 {
+    observe(args[0],true);
+    if !fights() { return (SENDERS[1].unwrap().run)(args) }
     let (e, c) = (args[0], combat());
     let effect = c.effect(r64(e + 0x68));
     let (tag, player) = source(e + 0x28);
