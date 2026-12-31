@@ -1,0 +1,11 @@
+## Tank Field • Alpha 1
+
+Для Windows x64 с установленной Heroes of the Storm. Выберите **TankField-Setup.exe** для установки или **TankField.exe** для запуска без установки. В архиве **TankField-Community.zip** есть установщик и письмо сообществу. Сборка без цифровой подписи. Сетевые функции пока экспериментальные.
+
+Windows x64 with Heroes of the Storm installed. Choose **TankField-Setup.exe** for installation or **TankField.exe** to run directly. The user interface is in Russian. These alpha binaries are unsigned. Online features are experimental.
+
+[Русская инструкция](https://github.com/Onikri/TankField/blob/main/docs/RU.md) · [English guide](https://github.com/Onikri/TankField/blob/main/docs/EN.md) · [Feedback](https://github.com/Onikri/TankField/issues/new)
+
+[Трейлер RU](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.1/TankField-ru.mp4) · [Trailer EN](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.1/TankField-en.mp4) · 1080p60 · 2:36
+
+Music: [Five Armies](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100875) by Kevin MacLeod, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Mixed with transition effects and synchronized to video.

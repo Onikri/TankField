@@ -1,0 +1,31 @@
+# Windows x64 build notes
+
+**Для запуска** достаточно готового EXE и установленной игры. Для сборки исходников альфы нужны также данные движка из этого EXE. Полная сборка в чистом окружении пока не проверена.
+
+## Requirements
+
+Use a short checkout path on Windows, Rust stable x64 MSVC (1.88 or later), Python 3.11, Git, Visual Studio 2022 Build Tools with Desktop C++ and Windows SDK 10. The batch script assumes the default Build Tools location. Install NSIS 3 with makensis on PATH for the optional installer.
+
+The source snapshot includes the native client, simulation, replay analysis, room server and editors. The private development workspace, game installation, local cache and server configuration are excluded. This alpha is **not a source-only bootstrap**. Download the [Alpha 1 standalone EXE](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.1/TankField.exe) to your Downloads folder. The preparation step checks the exact file hash and copies the packaged engine tables from that build without running it. Do not use the setup program for this step.
+
+## PowerShell from the checkout root
+
+```powershell
+git clone https://github.com/ladislav-zezula/CascLib.git .native-sdk/vendor/CascLib
+git -C .native-sdk/vendor/CascLib checkout --detach 4d6258f1986c923e3e462eb73ba6fd8ce435a4a3
+python tools/community/prepare.py "$HOME/Downloads/TankField.exe"
+cargo fetch --locked
+.\docs\handover\client_standalone.cmd
+```
+
+The client is written to `.codex-local/standalone/TankField.exe`. To package a build, run `.\tools\community\build.cmd`. This invokes the client build and NSIS and writes to `portable-dist/Community`. The client reads assets from a local Heroes of the Storm installation. Online services may be unavailable on self-built clients.
+
+## Source layout
+
+* `native/hots-native-app` contains the Windows UI, scenario tools and map editor.
+* `engine/hots-engine/src/play` hosts the simulation. The large raw and auto directories contain generated Rust modules compiled in groups by `decomp/scripts/port/shards.py`.
+* `engine/hots-replay-core` and `native/replay-analytics` handle replay data and analysis.
+* `native/hots-room` contains room networking.
+* [CascLib notice](CascLib-LICENSE.txt)
+
+Please keep issues focused on this alpha. Do not upload game data, personal replays or credentials to public issues.
