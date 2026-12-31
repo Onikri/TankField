@@ -3,7 +3,9 @@ rem The client for a computer that has only the installed game: one exe, nothing
 rem   docs\handover\client_standalone.cmd  ->  .codex-local\standalone\TankField.exe
 rem Inside: the engine, its image without the program's code (decomp\scripts\port\pack_image.py), the C library, the address of the rooms' server
 rem (.codex-local\standalone\server.txt, one line HOST:PORT//FINGERPRINT; the password is never in it). See docs\handover\other-computers.md.
-call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul
+for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "TF_VS=%%i"
+if not defined TF_VS exit /b 1
+call "%TF_VS%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 cd /d "%~dp0..\.."
 set "PYTHONUTF8=1"
 set "CARGO_NET_OFFLINE=false"
@@ -12,7 +14,8 @@ if not defined PLAY_TARGET set "PLAY_TARGET=client"
 if not exist .codex-local\standalone\image.pack python -B decomp\scripts\port\pack_image.py || exit /b 1
 rem CascLib for a program with the C library inside (the project's usual client uses ReleaseUD, scripts\build-native.ps1).
 if not exist .native-sdk\vendor\CascLib\bin\CascLib\x64\ReleaseUS\CascLibRUS.lib (msbuild .native-sdk\vendor\CascLib\CascLib.vcxproj /t:Build /p:Configuration=ReleaseUS /p:Platform=x64 /p:WholeProgramOptimization=false /p:WindowsTargetPlatformVersion=10.0 /m /v:minimal || exit /b 1)
-if not defined TANK_FIELD_KEEP_ENGINE (python -B decomp\scripts\port\shards.py engine --jobs 12 || exit /b 1)
+if not defined TF_ENGINE_JOBS set "TF_ENGINE_JOBS=12"
+if not defined TANK_FIELD_KEEP_ENGINE (python -B decomp\scripts\port\shards.py engine --jobs %TF_ENGINE_JOBS% || exit /b 1)
 set "CARGO_TARGET_DIR=%CD%\.codex-local\cargo-target-engine"
 set "CARGO_PROFILE_RELEASE_LTO=off"
 if not defined CARGO_PROFILE_RELEASE_CODEGEN_UNITS set "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"

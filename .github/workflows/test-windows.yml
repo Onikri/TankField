@@ -1,0 +1,47 @@
+name: Tank Field Windows x64
+on:
+  push:
+    branches: [fix/replay-hud-effects-meter]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    env:
+      PYTHONUTF8: '1'
+      TF_ENGINE_JOBS: '4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ladislav-zezula/CascLib
+          ref: 4d6258f1986c923e3e462eb73ba6fd8ce435a4a3
+          path: .native-sdk/vendor/CascLib
+          persist-credentials: false
+      - name: Prepare verified Alpha 1 data
+        run: |
+          curl.exe -fL --retry 3 https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.1/TankField.exe -o "$env:RUNNER_TEMP/Alpha1.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          python tools/community/prepare.py "$env:RUNNER_TEMP/Alpha1.exe"
+      - name: Build portable client
+        shell: cmd
+        run: |
+          rustc -V || exit /b 1
+          cargo fetch --locked || exit /b 1
+          call docs\handover\client_standalone.cmd || exit /b 1
+      - name: Package test build
+        run: |
+          $dest = "test-build"
+          New-Item -ItemType Directory $dest
+          Copy-Item .codex-local/standalone/TankField.exe,docs/CascLib-LICENSE.txt $dest
+          (Get-FileHash "$dest/TankField.exe").Hash + "  TankField.exe" | Set-Content "$dest/SHA256.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TankField-Windows-x64
+          path: test-build/
+          if-no-files-found: error
+          retention-days: 14
