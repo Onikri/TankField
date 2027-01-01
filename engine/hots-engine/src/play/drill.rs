@@ -12,6 +12,11 @@
 //! where the @other before it has drawn the prey, else at the prey. wait0.5, held (goes on once the prey
 //! is held), hit (once the step before has struck). held and hit give the combo up after `PATIENCE`.
 //!
+//! A button is pressed only where it does what it is there for (`suits`): what strikes, no further away than it reaches; what heals him, once he lacks as
+//! much as it gives; what else he does to himself, in a fight. A combo waits for that with its first step; of the others, one that does not suit is left out.
+//!
+//! What the data make him draw before he lets it go (TargetingEnterEffect: Hanzo's bow) he draws, walking, until it reaches whom it is meant for.
+//!
 //! What is by chance comes from the loop and the player alone, and all it remembers goes back with the match (`keep`, `put_back`).
 use super::*;
 
@@ -45,7 +50,92 @@ struct State {
     out: Vec<(u32, u32, u32, String)>, struck: Option<bool>,
     /// Where the prey is drawn by what was thrown at another.
     drawn: Option<[f32; 2]>,
+    /// The ability he draws now.
+    bow: Option<String>,
 }
+/// What became of a button.
+#[derive(Clone, Copy, PartialEq)]
+enum Pressed { Given, Draws, No }
+/// An ability that is drawn before it is let go. The game's own client runs the enter effect as soon as one aims with it and the exit effect when one
+/// does not any more; for the AI there are buttons with the same effects (HanzoStormBowAIPrecast, HanzoStormBowAICancel).
+#[derive(Clone)]
+struct Bow {
+    begins: Button, ends: Button,
+    /// The behaviors that lie on who draws: those without an end of their own as long as he does (a stun takes them off), the others until it is drawn whole.
+    keeps: Vec<String>, grows: Vec<String>,
+    /// The missile's effect: how far it goes by now stands in this player's catalog (HanzoStormBowResetMinimumRange begins it, the hero's script lengthens it).
+    launch: Option<String>,
+}
+#[derive(Clone)]
+enum Button { Ability(String), Effect(String) }
+static mut BOWS: Option<HashMap<String, Option<Bow>>> = None;
+const RUN_EFFECT: u32 = 0x204dfc0; // &unit, effect, &target, catalog, entry (UnitCreateEffectUnitWithSource)
+/// Longer than this nobody draws.
+const DRAWS: u32 = 64;
+unsafe fn bow_of(tag: u32, ability: &str) -> Option<&'static Bow> {
+    let all: &'static mut Option<HashMap<String, Option<Bow>>> = &mut *std::ptr::addr_of_mut!(BOWS);
+    all.get_or_insert_with(HashMap::new).entry(ability.to_owned()).or_insert_with(|| given_back(|| {
+        let of = |name: &str| field(ABILITIES, ability, name);
+        let (enter, exit) = (of("TargetingEnterEffect"), of("TargetingExitEffect"));
+        if enter.is_empty() { return None }
+        let cell = &(tag as u64) as *const u64 as u64;
+        let own: Vec<String> = (1..=native(ABILITIES_OF, &[cell]) as u64).map(|k| string(passing(native(ABILITY_OF, &[cell, k]) as u64) as u32)).collect();
+        let button = |effect: String| own.iter().find(|a| class(ABILITIES, a) == INSTANT && field(ABILITIES, a, "Effect[0]") == effect).map_or(Button::Effect(effect.clone()), |a| Button::Ability(a.clone()));
+        let (mut keeps, mut grows, mut launch) = (Vec::new(), Vec::new(), None);
+        each_of(&enter, 5, &mut |effect| {
+            let behavior = field(EFFECTS, effect, "Behavior");
+            if behavior.is_empty() { return }
+            if number(&field(BEHAVIORS, &behavior, "Duration")) > 0.0 { grows.push(behavior) } else { keeps.push(behavior) }
+        });
+        each_of(&of("Effect[0]"), 5, &mut |effect| if launch.is_none() && !field(EFFECTS, effect, "AmmoUnit").is_empty() { launch = Some(effect.to_owned()) });
+        Some(Bow { begins: button(enter), ends: button(exit), keeps, grows, launch })
+    })).as_ref()
+}
+/// An effect and all it leads to at once.
+unsafe fn each_of(effect: &str, deep: u8, does: &mut dyn FnMut(&str)) {
+    if effect.is_empty() { return }
+    does(effect);
+    if deep == 0 { return }
+    let mut next: Vec<String> = (0..24).map(|k| field(EFFECTS, effect, &format!("EffectArray[{k}]"))).take_while(|e| !e.is_empty()).collect();
+    next.push(field(EFFECTS, effect, "CaseDefault"));
+    for one in next { each_of(&one, deep - 1, does) }
+}
+/// The share of his life this gives back to who casts it, if it is there for that: at once, or by a behavior it puts on him.
+unsafe fn mends(effect: &str) -> Option<f32> {
+    let (mut all, mut is) = (0.0, false);
+    let healer = |effect: &str| { let of = |name: &str| field(EFFECTS, effect, name); (!effect.is_empty() && of("ImpactUnit.Value") == "Caster" && of("ValidatorArray[0]").is_empty()).then(|| of("RechargeVitalFraction")).filter(|share| !share.is_empty()) };
+    each_of(effect, 5, &mut |effect| {
+        let (behavior, one) = (field(EFFECTS, effect, "Behavior"), healer(effect));
+        if let Some(share) = one { (all, is) = (all + number(&share), true) }
+        if behavior.is_empty() || field(EFFECTS, effect, "WhichUnit.Value") != "Caster" { return }
+        let of = |name: &str| field(BEHAVIORS, &behavior, name);
+        if let Some(share) = healer(&of("PeriodicEffect")) { (all, is) = (all + number(&share) * (number(&of("Duration")) / number(&of("Period")).max(1.0 / A_SECOND)).floor(), true) }
+    });
+    is.then_some(all)
+}
+/// Whether it would do now what it is there for.
+unsafe fn suits(me: &Body, prey: &Body, ability: &str) -> bool {
+    let far = away(me.at, prey.at);
+    match strike(ability).map(|s| s.figure) {
+        Some(Figure::Around { radius }) => far < radius,
+        Some(Figure::Unit { range }) => gap(me, prey) <= range,
+        Some(Figure::Circle { range, .. }) => far <= range,
+        Some(Figure::Cone { long, .. }) => far < long,
+        // what is drawn first reaches the further the longer it is drawn
+        Some(Figure::Line { long, .. }) => far < long || bow_of(me.tag, ability).is_some(),
+        None if class(ABILITIES, ability) != INSTANT => { let long = flies(&field(ABILITIES, ability, "Effect[0]"), 5); long <= 0.0 || far < long || bow_of(me.tag, ability).is_some() }
+        None => match mends(&field(ABILITIES, ability, "Effect[0]")) { Some(share) => me.part < 1.0 && me.part <= 1.0 - share.min(0.9), None => gap(me, prey) <= me.reach + 0.5 },
+    }
+}
+unsafe fn push(tag: u32, button: &Button) {
+    let cell = &(tag as u64) as *const u64 as u64;
+    match button {
+        Button::Ability(name) => give(tag, name, Target::None),
+        Button::Effect(name) if name.is_empty() => {}
+        Button::Effect(name) => { native(RUN_EFFECT, &[cell, text(name), cell, EFFECTS, text(name)]); }
+    }
+}
+unsafe fn lies_on(tag: u32, behavior: &str) -> bool { native(BEHAVIOR_IS, &[&(tag as u64) as *const u64 as u64, text(behavior)]) as u8 != 0 }
 #[derive(Clone)]
 pub struct Led { player: u8, habit: Habit, state: State }
 static mut LED: Vec<Led> = Vec::new();
@@ -58,6 +148,7 @@ struct Blow { at: u32, whom: u32, by: u8, effect: String, amount: f32, heals: bo
 /// Who sends the engine's own triggers word of a damage and of a heal; where the parts of the event lie: combat.rs.
 const DAMAGE: u32 = 0xadd520; const HEAL: u32 = 0xadd570; const PLAYER_OF: u32 = 0x63d5c0;
 static mut SENDERS: [Option<&'static crate::rt::Port>; 2] = [None; 2];
+/// The meter of combat.rs listens to the same two: what it takes is given on to here (mod.rs), or no blow would ever count in a training.
 pub fn hears(p: &'static crate::rt::Port) -> Option<&'static crate::rt::Port> {
     if !unsafe { live::ON } { return None }
     let (k, run) = match p.rva { DAMAGE => (0, damage as unsafe fn(&[u64]) -> u64), HEAL => (1, heal as unsafe fn(&[u64]) -> u64), _ => return None };
@@ -98,7 +189,7 @@ unsafe fn blows() {
 unsafe fn led() -> &'static mut Vec<Led> { &mut *std::ptr::addr_of_mut!(LED) }
 
 pub type Were = (Vec<Led>, bool, (u32, Vec<(u32, [f32; 2])>));
-pub unsafe fn forget() { (LED, TOLD, BLOWS, MISSILES, SEEN) = (Vec::new(), false, Vec::new(), None, (0, Vec::new())) }
+pub unsafe fn forget() { (LED, TOLD, BLOWS, MISSILES, SEEN, BOWS) = (Vec::new(), false, Vec::new(), None, (0, Vec::new()), None) }
 pub unsafe fn keep() -> Were { (led().clone(), TOLD, (*std::ptr::addr_of!(SEEN)).clone()) }
 pub unsafe fn put_back(were: Were) { (LED, TOLD, BLOWS, SEEN) = (were.0, were.1, Vec::new(), were.2) }
 pub unsafe fn is_led(player: u8) -> bool { led().iter().any(|l| l.player == player) }
@@ -107,6 +198,7 @@ pub unsafe fn is_led(player: u8) -> bool { led().iter().any(|l| l.player == play
 pub unsafe fn behave(player: u8, how: &str) -> Result<(), String> {
     if player == 0 { TOLD = how.trim() == "watch"; return Ok(()) }
     let new = if how.trim().is_empty() { None } else { Some(read(how)?) };
+    if let Some(was) = led().iter_mut().find(|l| l.player == player) { was.lets_down() }
     led().retain(|l| l.player != player);
     if let Some(tag) = fighter(player) { set(tag, HANDS, false); give(tag, "stop", Target::None) }
     if let Some(habit) = new {
@@ -248,7 +340,7 @@ impl Led {
         let now = super::super::super::LOOP;
         let (player, Some(side)) = (self.player, red(self.player)) else { return };
         self.struck();
-        let Some(me) = alive(player) else { (self.state.on, self.state.to) = (None, None); return };
+        let Some(me) = alive(player) else { (self.state.on, self.state.to, self.state.bow) = (None, None, None); return };
         let casting = !matches!(does(me.tag).as_str(), "" | "move" | "attack" | "stop" | "holdPosition" | "HoldFire");
         if casting { return self.state.said = (0, me.at) } // what he casts he casts to the end
         let speed = property(me.tag, SPEED);
@@ -308,7 +400,7 @@ impl Led {
     unsafe fn casts(&mut self, me: &Body) -> bool {
         let now = super::super::super::LOOP;
         if self.state.on.is_none() {
-            let ready = self.habit.combos.iter().enumerate().find(|(k, combo)| self.state.next.get(*k).is_some_and(|next| now >= *next) && prey_of(self.player, combo.of, me.at).is_some_and(|prey| away(prey.at, me.at) <= combo.range));
+            let ready = self.habit.combos.iter().enumerate().find(|(k, combo)| self.state.next.get(*k).is_some_and(|next| now >= *next) && prey_of(self.player, combo.of, me.at).is_some_and(|prey| away(prey.at, me.at) <= combo.range && self.could(me, &prey, combo.steps.first())));
             let Some((k, _)) = ready else { return false };
             if self.habit.fresh {
                 let _ = script("libGame_gf_HeroRefreshCooldowns", &[self.player as u64, 1]);
@@ -331,18 +423,25 @@ impl Led {
             Move::Press { at: 'o', .. } if self.other(&prey).is_none() => if now > since + SAID * 2 { goes_on(self) } else { false },
             Move::Press { slot, at, away: thrown } => {
                 match self.press(me, &prey, slot, *at, *thrown, combo.aim) {
-                    true => { self.state.on = Some((k, step, now, true)); true }
-                    false if now > since + TRIED => goes_on(self),
-                    false => false,
+                    Pressed::Given => { self.state.on = Some((k, step, now, true)); true }
+                    pressed if now > since + if pressed == Pressed::Draws { DRAWS } else { TRIED } => { self.lets_down(); goes_on(self) }
+                    // who draws walks on
+                    _ => false,
                 }
             }
         }
+    }
+    /// Whether the button a combo begins with is one for this moment.
+    unsafe fn could(&self, me: &Body, prey: &Body, first: Option<&Move>) -> bool {
+        let Some(Move::Press { slot, at: 'p' | 'u', .. }) = first else { return true };
+        red(self.player) == red(there(prey.tag).map_or(0, |u| r8(u + 0x44))) || button(me.tag, slot).is_none_or(|(ability, ..)| suits(me, prey, &ability))
     }
     unsafe fn is_over(&mut self, k: usize, whole: bool) -> bool {
         let every = self.habit.combos[k].every * A_SECOND;
         // not on the beat: between 0.8 and 1.2 of it
         self.state.next[k] = super::super::super::LOOP + (every * (0.8 + 0.4 * chance(self.player, 2))) as u32;
         self.state.on = None;
+        self.lets_down();
         tell(self.player, if whole { "combo".into() } else { "broken".into() });
         false
     }
@@ -358,10 +457,30 @@ impl Led {
         };
         tags().into_iter().find(own).map(|tag| (place_of(tag), place_of(tag))) // the game's list has the newest first
     }
+    /// Still to be drawn before it reaches so far. Begins it, and again when something has broken it off.
+    unsafe fn draws(&mut self, me: &Body, ability: &str, far: f32) -> bool {
+        let Some(bow) = bow_of(me.tag, ability) else { return false };
+        if self.state.bow.as_deref() != Some(ability) || !bow.keeps.iter().all(|b| lies_on(me.tag, b)) {
+            self.state.bow = Some(ability.to_owned());
+            push(me.tag, &bow.begins);
+            tell(self.player, format!("draws {ability}"));
+            return true
+        }
+        let goes = bow.launch.as_ref().map_or(0.0, |launch| number(&string(passing(native(FIELD, &[EFFECTS, text(launch), text("ImpactLocation.ProjectionDistanceScale"), self.player as u64]) as u64) as u32)));
+        let waits = goes < far && bow.grows.iter().any(|b| lies_on(me.tag, b));
+        if !waits { tell(self.player, format!("drawn {goes:.1} of {far:.1}")) }
+        waits
+    }
+    /// What he draws and will not let go any more is put down.
+    unsafe fn lets_down(&mut self) {
+        let Some(ability) = self.state.bow.take() else { return };
+        if let (Some(tag), Some(Some(bow))) = (fighter(self.player), (*std::ptr::addr_of!(BOWS)).as_ref().and_then(|all| all.get(&ability))) { if there(tag).is_ok() { push(tag, &bow.ends) } }
+    }
     /// The button of a slot at whom it is meant for: at where he will be, as well as this one aims.
-    unsafe fn press(&mut self, me: &Body, prey: &Body, slot: &str, at: char, thrown: bool, aim: f32) -> bool {
-        let Some((ability, index, what)) = button(me.tag, slot) else { return false };
-        let Ok(u) = there(me.tag) else { return false };
+    unsafe fn press(&mut self, me: &Body, prey: &Body, slot: &str, at: char, thrown: bool, aim: f32) -> Pressed {
+        let Some((ability, index, what)) = button(me.tag, slot) else { return Pressed::No };
+        let Ok(u) = there(me.tag) else { return Pressed::No };
+        if !self.could(me, prey, Some(&Move::Press { slot: slot.to_owned(), at, away: thrown })) { return Pressed::No }
         let far = away(me.at, prey.at);
         // no time in the table: it strikes at once, or something of its own waits first (Mephisto's skull hangs in the air before it flies)
         let told = arrives(&ability, far).filter(|long| *long > 0.0);
@@ -392,6 +511,8 @@ impl Led {
             };
             passing(order);
             if thing(order) == 0 || verdict(u, order) != 0 { continue }
+            if self.draws(me, &ability, away(me.at, to)) { return Pressed::Draws }
+            self.state.bow = None;
             native(UNIT_ISSUE, &[&(me.tag as u64) as *const u64 as u64, order, 0]);
             tell(self.player, format!("cast {slot}"));
             if let Some((_, drawn)) = other { self.state.drawn = Some(drawn) }
@@ -400,9 +521,9 @@ impl Led {
                 self.state.struck = None;
                 self.state.out.push((super::super::super::LOOP, until, prey.tag, slot.to_owned()));
             }
-            return true
+            return Pressed::Given
         }
-        false
+        Pressed::No
     }
     /// A shot when it is due and somebody is near enough; in between he walks. True: he is at it.
     unsafe fn strikes(&mut self, me: &Body) -> bool {

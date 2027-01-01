@@ -299,16 +299,21 @@ pub fn report() {
 ///   waiting, 0x13db770, and is let go there, 0x13dd1c0). Where one listens is what 0x13df380 has kept: 0x13eaa00 takes it from a sound's place;
 /// - the music and the surroundings are two lists of tracks (0x34ce800, 0x38 each: what SoundtrackPlay names, +0x30 the pause before the next
 ///   one); 0x76e040(list, ms) takes a list further: starts what was loaded, fades, and puts the next one after what has ended;
+/// - the categories are a tree by the data (ParentCategory; a row's +0x2e): the spells, the steps, the voices hang on the few that have a volume of
+///   the options. 0x13e3aa0 hangs the library's groups so whenever the tree has changed (0x2f84ee8). Without it each one hangs on the root, and
+///   neither the music's volume nor the master's reaches anything that is heard;
 /// - then the library itself, `System::update`, as 0x13f3820 calls it while it waits for a sound to load.
 pub unsafe fn goes_on(ms: u32) {
     let system = r64(img(SYSTEM));
     if system == 0 { return }
     for track in 0..2 { super::call(super::Target::Rva(MUSIC_GOES_ON), &[img(MUSIC) + 0x38 * track, ms as u64]); }
     super::call(super::Target::Rva(SOUNDS_GO_ON), &[ms as u64, img(LISTENER), 0]);
+    super::call(super::Target::Rva(HANGS_THE_GROUPS), &[]);
     volumes();
     super::call(super::Target::Rva(FMOD_UPDATE), &[system, u32::MAX as u64]);
 }
 const MUSIC_GOES_ON: u32 = 0x76e040;
+const HANGS_THE_GROUPS: u32 = 0x13e3aa0;
 const MUSIC: u64 = 0x34ce800;
 const SOUNDS_GO_ON: u32 = 0x13f0320;
 const LISTENER: u64 = 0x3a76038;

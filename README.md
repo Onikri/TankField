@@ -2,7 +2,7 @@
 
 [**Все возможности**](docs/FEATURES.md) · [Русский](docs/RU.md) · [English](docs/EN.md) · [Build notes](docs/BUILD.md) · [Для разработчиков](docs/dev/README.md) · [Файлы и функции](docs/dev/index/README.md)
 
-[**Установить для Windows x64**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.6/TankField-Setup.exe) · [**Portable EXE**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.6/TankField.exe) · [Все файлы / All downloads](https://github.com/Onikri/TankField/releases/latest)
+[**Установить для Windows x64**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.7/TankField-Setup.exe) · [**Portable EXE**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.7/TankField.exe) · [Все файлы / All downloads](https://github.com/Onikri/TankField/releases/latest)
 
 Tank Field помогает разбирать матчи Heroes of the Storm, отрабатывать игровые ситуации и создавать собственные сценарии и карты. Для запуска нужна установленная игра.
 
@@ -12,12 +12,12 @@ Tank Field is a fan project for reviewing Heroes of the Storm replays, practicin
 
 ![Tank Field](docs/Eclipse.png)
 
-## Что изменилось в Alpha 6
+## Что изменилось в Alpha 7
 
-* **Звук** больше не должен прерываться при запуске матча и при высокой нагрузке на компьютер.
-* **F9** считает всех десять героев сразу. Показывайте одного, двоих или любую группу: Shift + левая кнопка мыши по герою на карте или кнопка «плюс» в окне.
-* В окне F9 теперь видны лица героев, значки и русские названия умений из файлов игры, график за последнюю минуту и список целей.
-* **Реплей** не принимает случайные приказы героям. Чтобы сыграть самому, нажмите «Сыграть отсюда».
+* **Громкость.** Ползунки в настройках звука снова работают: каждый меняет свой вид звука, общий на нуле даёт тишину.
+* **Тренировки** снова видят попадания способностей. В Alpha 4–6 засчитывались только оглушения и захваты.
+* **Противники в тренировках** бросают способности только оттуда, откуда достают. Хандзо натягивает лук перед выстрелом.
+* **F9.** Щелчок по умению раскрывает его цели: сколько урона пришло каждой и почему он разный (броня, усиления, щиты). Фильтр оставляет только героев, воинов или постройки.
 
 [Как читать контроль карты и урон по зданиям](docs/FEATURES.md#контроль-карты-и-урон-по-зданиям)
 
@@ -36,7 +36,7 @@ Tank Field is a fan project for reviewing Heroes of the Storm replays, practicin
 
 [Подробное описание всех режимов, инструментов и ограничений](docs/FEATURES.md)
 
-### Установка Alpha 6
+### Установка Alpha 7
 
 Закройте старый клиент. При первой установке выберите папку, ярлыки, локальную инструкцию и тему. Обновление сохраняет папку и настройки. Для переноса сначала удалите прежнюю установку через параметры Windows. Пользовательские данные останутся в профиле.
 

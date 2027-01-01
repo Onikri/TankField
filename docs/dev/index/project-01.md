@@ -170,11 +170,17 @@ Tank Field для разработчиков
 
 Сборка, упаковка, документы и настройки
 
-- [L16](../../../tools/effects/effect_names.py#L16) <code>kind_of(tag)</code>
-- [L20](../../../tools/effects/effect_names.py#L20) <code>kinds_for(field, owner)</code>
-- [L32](../../../tools/effects/effect_names.py#L32) <code>main(data, names, out)</code>
-- [L46](../../../tools/effects/effect_names.py#L46) <code>fields(kind, name, seen=())</code>
-- [L60](../../../tools/effects/effect_names.py#L60) <code>leads(kind, name)</code>
-- [L75](../../../tools/effects/effect_names.py#L75) <code>walk(starts, most=14)</code>
-- [L84](../../../tools/effects/effect_names.py#L84) <code>damages(name)</code>
-- [L124](../../../tools/effects/effect_names.py#L124) <code>offer(effect, far, rank, button)</code>
+- [L18](../../../tools/effects/effect_names.py#L18) <code>kind_of(tag)</code>
+- [L22](../../../tools/effects/effect_names.py#L22) <code>kinds_for(field, owner)</code>
+- [L34](../../../tools/effects/effect_names.py#L34) <code>main(data, names, out, upon=None)</code>
+- [L232](../../../tools/effects/effect_names.py#L232) <code>write_upon(out, entries, fields, on_units, talents_all, has_name, buttons_of_heroes, heroes, catalog)</code>
+- [L48](../../../tools/effects/effect_names.py#L48) <code>fields(kind, name, seen=())</code>
+- [L62](../../../tools/effects/effect_names.py#L62) <code>leads(kind, name)</code>
+- [L77](../../../tools/effects/effect_names.py#L77) <code>walk(starts, most=14)</code>
+- [L86](../../../tools/effects/effect_names.py#L86) <code>damages(name)</code>
+- [L240](../../../tools/effects/effect_names.py#L240) <code>shown(b)</code>
+- [L254](../../../tools/effects/effect_names.py#L254) <code>by_words(b)</code>
+- [L284](../../../tools/effects/effect_names.py#L284) <code>by_picture(b, hero=None)</code>
+- [L309](../../../tools/effects/effect_names.py#L309) <code>asked(v, far=0)</code>
+- [L338](../../../tools/effects/effect_names.py#L338) <code>modifiers(e, seen=())</code>
+- [L126](../../../tools/effects/effect_names.py#L126) <code>offer(kind, effect, far, rank, button)</code>

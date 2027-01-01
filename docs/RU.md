@@ -1,6 +1,6 @@
 # Tank Field • Руководство по альфе
 
-[Файлы для Windows x64](https://github.com/Onikri/TankField/releases/tag/v0.1.0-alpha.6) · [English](EN.md)
+[Файлы для Windows x64](https://github.com/Onikri/TankField/releases/tag/v0.1.0-alpha.7) · [English](EN.md)
 
 ## Первый запуск
 

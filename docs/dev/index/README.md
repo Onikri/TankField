@@ -1,4 +1,4 @@
-# Справочник по исходникам Alpha 6
+# Справочник по исходникам Alpha 7
 
 [Руководство разработчика](../README.md) · [Пример изменения аналитики](../objectives.md)
 
@@ -26,7 +26,7 @@
 
 ## hots-engine · Симуляция матча и синхронизация
 
-102 файлов
+103 файлов
 
 - [Cargo.lock … steady.rs](hots-engine-01.md)
 
@@ -74,13 +74,13 @@
 
 ## hots-native-app · Окна клиента, управление, сцена и разбор матчей
 
-169 файлов
+171 файлов
 
-- [Cargo.toml … mod.rs](hots-native-app-01.md)
+- [Cargo.toml … missions.rs](hots-native-app-01.md)
 
-- [plan.rs … passing.rs](hots-native-app-02.md)
+- [mod.rs … painting.rs](hots-native-app-02.md)
 
-- [pictures.rs … ui_kit.rs](hots-native-app-03.md)
+- [palette.rs … upon.tsv](hots-native-app-03.md)
 
 ## hots-render · Отрисовка сцены
 

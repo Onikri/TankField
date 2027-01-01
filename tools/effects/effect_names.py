@@ -1,11 +1,13 @@
 """Which button of the game each damaging or healing effect belongs to: the table of the combat meter (F9).
 
-  python tools/effects/effect_names.py DATA NAMES OUT
+  python tools/effects/effect_names.py DATA NAMES OUT [UPON]
       DATA: folder with the game's own mods/*/gamedata XML (read from the installation); NAMES: the client's catalog of buttons and talents
 
 Nothing is told by the names of the effects: from every ability, trait and talent of a hero the data's own references are followed (effect to effect,
 behavior, missile, unit that is made, its weapon) and the nearest one that leads to an effect gives it its button.
-OUT: lines "effect<TAB>hero<TAB>button": `*` for the hero's own weapon, hero empty for what belongs to everybody."""
+OUT: lines "effect<TAB>hero<TAB>button": `*` for the hero's own weapon, hero empty for what belongs to everybody.
+UPON: lines "name<TAB>hero<TAB>button<TAB>deals" for the reasons of a hit: the effects upon units (behaviors) and the conditions (validators, by the
+behavior or talent they ask for). deals is 1 where a behavior, or a talent's change of it, has a field of the damage its bearer deals."""
 import sys, re, json, collections, pathlib
 import xml.etree.ElementTree as ET
 
@@ -29,7 +31,7 @@ def kinds_for(field, owner):
     if 'effect' in f: return ('Effect',)
     return ('Effect', 'Behavior')
 
-def main(data, names, out):
+def main(data, names, out, upon=None):
     catalog = json.load(open(names, encoding='utf-8'))
     named_in_game = {k.lower(): v['name'] for part in ('talents', 'buttons') for k, v in catalog[part].items() if re.search('[А-Яа-я]', v['name'] or '')}
     has_name = lambda button: button == '*' or button.lower() in named_in_game
@@ -83,7 +85,7 @@ def main(data, names, out):
         return far
     def damages(name):
         return any(e.tag in ('CEffectDamage', 'CEffectCreateHealer', 'CEffectModifyUnit', 'CEffectLaunchMissile', 'CEffectApplyBehavior', 'CEffectSet') for e in entries['Effect'][name])
-    table = {}
+    table, on_units = {}, {}
     # what everybody has: the way home and the mounts; what they lead to is no hero's own
     everybody = {k: walk([('Abil', a) for a in entries['Abil'] if k in a]) for k in ('Hearthstone', 'Mount')}
     common = {e for far in everybody.values() for k, e in far if k == 'Effect'}
@@ -120,30 +122,34 @@ def main(data, names, out):
                     face = l.get('Face') or (l.find('Face').get('value') if l.find('Face') is not None else None)
                     cmd = l.get('AbilCmd') or (l.find('AbilCmd').get('value') if l.find('AbilCmd') is not None else None)
                     if face and cmd and cmd.split(',')[0] in entries['Abil']: buttons.append((face, 1, [('Abil', cmd.split(',')[0])]))
-        best = {}
-        def offer(effect, far, rank, button):
+        best, best_upon = {}, {}
+        def offer(kind, effect, far, rank, button):
+            if kind == 'Behavior' and has_name(button) and button not in COMMON:
+                old = best_upon.get(effect)
+                if old is None or (rank, far) < old[0]: best_upon[effect] = ((rank, far), button)
+            if kind != 'Effect': return
             if not has_name(button) or button in COMMON or 'Mount' in button and rank > 0: return
             if effect in common and not effect.startswith(hero): return
             old = best.get(effect)
             if old is None or (rank, far) < old[0]: best[effect] = ((rank, far), button)
         for button, rank, starts in buttons:
             for (k, name), far in walk(starts).items():
-                if k == 'Effect': offer(name, far, rank, button)
+                offer(k, name, far, rank, button)
         for w in weapons:
             for (k, name), far in walk([('Weapon', w)]).items():
-                if k == 'Effect': offer(name, far, 0, '*')
+                offer(k, name, far, 0, '*')
         # a trait without an ability: its button names a behavior of the unit, or the other way round
         traits = [b for b, _, s in buttons if not s]
         for b in own_behaviors:
             button = next((t for t in traits if t == b or b.startswith(t)), None) or next((b2 for b2, _, _ in buttons if b.startswith(b2)), None) or (b if b in entries['Button'] else None) or (traits[0] if len(traits) == 1 and b.startswith(hero) else None)
             if not button: continue
             for (k, name), far in walk([('Behavior', b)]).items():
-                if k == 'Effect': offer(name, far, 2, button)
+                offer(k, name, far, 2, button)
         for a in own_abils:
             button = a if a in entries['Button'] else None
             if button:
                 for (k, name), far in walk([('Abil', a)]).items():
-                    if k == 'Effect': offer(name, far, 3, button)
+                    offer(k, name, far, 3, button)
         for t in trees:
             starts, face = [], t
             for e in entries['Talent'].get(t, ()):
@@ -158,10 +164,11 @@ def main(data, names, out):
                                 if value in entries[k]: starts.append((k, value))
             talents_all[t] = face
             for (k, name), far in walk(starts).items():
-                if k == 'Effect': offer(name, far, 4, face)
+                offer(k, name, far, 4, face)
             # what the talent alone turns on, by the validators of the effect (PlayerHasTalent)
         for effect, (_, button) in best.items():
             if damages(effect): table[(effect, hero)] = button
+        for name, (_, button) in best_upon.items(): on_units[(name, hero)] = button
     # an effect that asks for a talent before it does anything is the talent's
     asks = {}
     for v, es in entries['Validator'].items():
@@ -221,4 +228,128 @@ def main(data, names, out):
     lines = [f'{e}\t{h}\t{b}' for (e, h), b in sorted(table.items()) if any(x.tag in ('CEffectDamage', 'CEffectCreateHealer', 'CEffectModifyUnit') for x in entries['Effect'][e])]
     pathlib.Path(out).write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
     print(len(lines), 'lines,', len({l.split('\t')[1] for l in lines}), 'heroes,', gated, 'by a talent, ', len({l.split('\t')[2] for l in lines}), 'buttons')
-main(*sys.argv[1:4])
+    if upon: write_upon(upon, entries, fields, on_units, talents_all, has_name, buttons_of_heroes, heroes, catalog)
+def write_upon(out, entries, fields, on_units, talents_all, has_name, buttons_of_heroes, heroes, catalog):
+    icons = collections.defaultdict(list)
+    for part in ('buttons', 'talents'):
+        for k, v in catalog[part].items():
+            if v.get('iconSource') and has_name(k): icons[v['iconSource'].replace('\\', '/').lower()].append(k)
+    of_hero = lambda b: next((h for h in heroes if b.startswith(h)), None)
+    traits = {a.get('Button') for es in entries['Hero'].values() for e in es for a in e.findall('HeroAbilArray') if a.find("Flags[@index='Trait']") is not None}
+    # what the behavior shows of itself: its face, its icon if a button of the same hero has it
+    def shown(b):
+        hero = of_hero(b)
+        for f, v, x in reversed(fields('Behavior', b)):
+            if x.tag == 'Face':
+                words = re.findall(WORDS, v)
+                for n in range(len(words), 1, -1):
+                    stem = ''.join(words[:n])
+                    own = next((c for c in (stem, stem + 'Talent') if has_name(c) and c not in COMMON), None)
+                    if own: return own
+        for f, v, x in reversed(fields('Behavior', b)):
+            if x.tag == 'InfoIcon' and hero:
+                same = sorted((c for c in icons.get(v.replace('\\', '/').lower(), ()) if of_hero(c) == hero), key=lambda c: (c not in traits, len(c), c))
+                if same: return same[0]
+    # the same words as a button of its hero begins with, or that are all among them (as with the effects above)
+    def by_words(b):
+        hero, words = of_hero(b), re.findall(WORDS, b)
+        for n in range(len(words), 1, -1):
+            stem = ''.join(words[:n])
+            if hero and len(stem) <= len(hero): break
+            own = next((c for c in (stem, stem + 'Talent') if has_name(c) and c not in COMMON and c in buttons_of_heroes), None)
+            if own: return own
+        if not hero:
+            # a name without its hero: where all its words, but those of the trade, are in the buttons of one hero only
+            own = {w for w in words if w not in ('Buff', 'Debuff', 'Behavior', 'Armor', 'Carry', 'Damage', 'Increase', 'Decrease', 'Controller', 'Talent', 'Quest', 'Token', 'Accumulator', 'Heroes', 'Hit', 'Stack', 'Stacks')}
+            found = sorted((c for c in buttons_of_heroes if own <= buttons_of_heroes[c] and has_name(c)), key=lambda c: (len(c), c)) if len(own) > 2 else []
+            if found and len({of_hero(c) for c in found}) == 1: return found[0]
+            return None
+        words = [w for w in words if w not in ('Buff', 'Debuff', 'Behavior', 'Armor', 'Carry', 'Damage', 'Increase', 'Decrease', 'Controller', 'Talent')]
+        for n in range(len(words), 1, -1):
+            part = set(words[:n])
+            found = sorted((c for c in buttons_of_heroes if of_hero(c) == hero and part <= buttons_of_heroes[c] and part - set(re.findall(WORDS, hero))), key=lambda c: (len(c), c))
+            if found: return found[0]
+    DEALT = re.compile(r'DamageDealt\w*')
+    # by a number of its own, or by what an accumulator counts
+    deals = {b for b in entries['Behavior'] if any(DEALT.fullmatch(x.tag) and (re.search('[1-9]', x.get('value') or '') or x.find('AccumulatorArray') is not None) for _, _, x in fields('Behavior', b))}
+    for es in entries['Talent'].values():
+        for e in es:
+            for x in e.iter('Modifications'):
+                get = lambda n: x.get(n) or (x.find(n).get('value') if x.find(n) is not None else None)
+                if get('Catalog') == 'Behavior' and DEALT.search(get('Field') or ''): deals.add(get('Entry'))
+    # an effect of many heroes is a hero's button only where it has that button's picture; else what all buttons of nobody with its picture are called
+    many = {}
+    for b, h in on_units: many.setdefault(b, set()).add(h)
+    many = {b for b, heroes in many.items() if len(heroes) > 2 and not of_hero(b)}
+    def by_picture(b, hero=None):
+        for _, v, x in reversed(fields('Behavior', b)):
+            if x.tag == 'InfoIcon':
+                same = sorted((c for c in icons.get(v.replace('\\', '/').lower(), ()) if has_name(c) and (of_hero(c) or None) == hero), key=lambda c: (len(c), c))
+                return same[0] if same and len({(catalog['buttons'].get(c) or catalog['talents'].get(c) or {}).get('name') for c in same}) == 1 else None
+    # nor is a mount, a stand-in, or a button of somebody else than the hero in the effect's own name what it is
+    nobody = ('SummonMount', 'PlaceholderTalent')
+    rows = {(b, h): (button, b in deals) for (b, h), button in on_units.items()
+            if b not in many and button not in nobody and (not of_hero(b) or of_hero(button) in (None, of_hero(b)))}
+    for b, h in on_units:
+        own = b in many and by_picture(b, h)
+        if own: rows[(b, h)] = (own, b in deals)
+    for (b, h) in list(rows):
+        own = shown(b)
+        if own: rows[(b, h)] = (own, b in deals)
+    named = {b for b, (button, _) in ((b, row) for (b, _), row in rows.items()) if button} - many
+    for b in entries['Behavior']:
+        if b in named: continue
+        own = by_picture(b) if b in many else shown(b) or by_words(b) or (None if of_hero(b) else by_picture(b))
+        if own in nobody: own = None
+        if own or b in deals: rows[(b, '')] = (own or '', b in deals)
+    by_name = {}
+    for (b, h), (button, _) in rows.items():
+        if button: by_name.setdefault(b, {})[h] = button
+    # a condition is told by what it asks for; one of several conditions by all of them, where they lead to one button
+    def asked(v, far=0):
+        got, talent = {}, None
+        for e in entries['Validator'].get(v, ()):
+            find = e.find('Find')
+            if find is not None and find.get('value') == '0': continue
+            for x in e.iter():
+                value = x.get('value')
+                if not value: continue
+                if x.tag in ('Behavior', 'Value') and value in by_name: got.update(by_name[value])
+                if x.tag in ('Talent', 'Value') and value in talents_all and has_name(talents_all[value]): talent = talents_all[value]
+                if x.tag in ('CombineArray', 'Validator') and far < 4 and value in entries['Validator']:
+                    more = asked(value, far + 1)
+                    if set(more) == {'*'}: talent = more['*']
+                    for h, button in more.items(): got.setdefault(h, button)
+        # a talent among the conditions: it is the talent that adds the damage
+        return {'*': talent} if talent else got
+    # only the conditions a damage effect has for its modifiers
+    of_damage = {v for n in entries['Effect'] for _, v, x in fields('Effect', n) if 'Modifier' in x.tag and v in entries['Validator']}
+    for v in sorted(of_damage):
+        for h, button in asked(v).items(): rows.setdefault((v, '' if h == '*' else h), (button, False))
+    # what an accumulator counts: the stacks of a behavior, a talent's; else by its own words
+    for a in entries['Accumulator']:
+        got = {}
+        for _, v, x in fields('Accumulator', a):
+            if 'Behavior' in x.tag and v in by_name: got.update(by_name[v])
+        words = by_words(a)
+        if words: got = {'': words}
+        for h, button in got.items(): rows.setdefault((a, h), (button, False))
+    # a modifier of a damage effect that asks for nothing (a talent raises its number): by its own name, where the effect has only one such of its kind
+    def modifiers(e, seen=()):
+        for x in entries['Effect'].get(e, ()):
+            parent = x.get('parent')
+            if parent and parent not in seen: yield from modifiers(parent, seen + (e,))
+            yield from ((m.tag, m.get('index'), m) for m in x if m.tag in ('FlatModifierArray', 'MultiplicativeModifierArray') and m.get('index'))
+    for e in entries['Effect']:
+        of = {}
+        for tag, index, m in modifiers(e):
+            asks = [x for x in ('Validator', 'Accumulator') if m.get(x) or m.find(x) is not None or m.find(x + 'Array') is not None]
+            of.setdefault((tag, index), set()).update(asks)
+        for tag, kind in (('FlatModifierArray', 'flat'), ('MultiplicativeModifierArray', 'part')):
+            free = [index for (t, index), asks in of.items() if t == tag and not asks]
+            words = set(re.findall(WORDS, free[0])) if len(free) == 1 else set()
+            same = sorted((c for c in buttons_of_heroes if words and of_hero(e) and of_hero(c) == of_hero(e) and words <= buttons_of_heroes[c] and has_name(c)), key=lambda c: (len(c), c))
+            if same and len({(catalog['buttons'].get(c) or catalog['talents'].get(c) or {}).get('name') for c in same}) == 1: rows[(f'{e}#{kind}', '')] = (same[0], False)
+    pathlib.Path(out).write_text(''.join(f'{b}\t{h}\t{button}\t{int(d)}\n' for (b, h), (button, d) in sorted(rows.items())), encoding='utf-8', newline='\n')
+    print(len(rows), 'effects upon units and conditions,', len(deals), 'change the damage dealt')
+main(*sys.argv[1:5])

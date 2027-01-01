@@ -10,6 +10,8 @@ use egui_phosphor::regular as icons;
 use hots_play::play::{combat, live::Command};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+mod reasons;
+
 const DAMAGE: usize = 0;
 const HEALING: usize = 1;
 const TAKEN: usize = 2;
@@ -52,7 +54,11 @@ struct Line {
     most: f32,
     count: u32,
     icon: Option<&'static str>,
+    /// What struck, where it was no hero (reasons.rs).
+    giver: u8,
     effects: BTreeSet<String>,
+    /// By who took it (reasons.rs: a hero or a sort of units).
+    targets: BTreeMap<u8, reasons::Target>,
 }
 impl Line {
     fn join(&mut self, other: &Line) {
@@ -60,7 +66,11 @@ impl Line {
         self.most = self.most.max(other.most);
         self.count += other.count;
         self.icon = self.icon.or(other.icon);
+        self.giver = self.giver.max(other.giver);
         self.effects.extend(other.effects.iter().cloned());
+        for (side, target) in &other.targets {
+            self.targets.entry(*side).or_default().join(target);
+        }
     }
 }
 /// What one hero did and took.
@@ -70,21 +80,23 @@ struct Score {
     absorbed: f32,
     /// By whose ability it is (0: nobody's of the ten) and its name.
     lines: [BTreeMap<(u8, &'static str), Line>; 3],
-    /// By who was on the other side of it; 0: no hero.
+    /// By who was on the other side of it (reasons.rs: a hero or a sort of units).
     others: [BTreeMap<u8, f32>; 3],
     seconds: Vec<[f32; 3]>,
 }
 impl Score {
-    fn count(&mut self, what: usize, second: usize, whose: u8, other: u8, name: &'static str, icon: Option<&'static str>, hit: &combat::Hit) {
+    fn count(&mut self, what: usize, second: usize, (whose, other, to): (u8, u8, u8), name: &'static str, icon: Option<&'static str>, hit: &combat::Hit, hero: &str) {
         self.sums[what] += hit.amount;
         let line = self.lines[what].entry((whose, name)).or_default();
         line.sum += hit.amount;
         line.most = line.most.max(hit.amount);
         line.count += 1;
         line.icon = line.icon.or(icon);
+        line.giver = other;
         if line.effects.len() < 24 && !line.effects.contains(&hit.effect) {
             line.effects.insert(hit.effect.clone());
         }
+        line.targets.entry(to).or_default().add(hit, hero);
         *self.others[what].entry(other).or_default() += hit.amount;
         if second < 4 * 3600 {
             if self.seconds.len() <= second {
@@ -94,12 +106,12 @@ impl Score {
         }
     }
 }
-/// Everything one measure has counted: by player, of everything and of what is between heroes only.
+/// Everything one measure has counted: by player, of everything and of what is between him and heroes, units, buildings only (reasons::SCOPES).
 #[derive(Clone, Default)]
 struct Measure {
     start: u32,
     end: u32,
-    scores: [[Score; 11]; 2],
+    scores: [[Score; 11]; 4],
 }
 impl Measure {
     fn seconds(&self) -> f32 {
@@ -111,23 +123,20 @@ impl Measure {
         if from == 0 && to == 0 {
             return;
         }
+        let (giver, taker) = (reasons::side_of(from, hit.by), reasons::side_of(to, hit.of));
         let (name, icon) = if from == 0 && !hit.heal {
-            ("Миньоны, постройки и лагеря", Some(MINION))
+            (reasons::label(giver), Some(MINION).filter(|_| giver == reasons::MINIONS))
         } else {
             *names.entry((hit.effect.clone(), from)).or_insert_with(|| of_effect(&hit.effect, &heroes[usize::from(from)]))
         };
+        let hero = &heroes[usize::from(from)];
         let second = (hit.tick.saturating_sub(self.start) as f32 / LOOPS) as usize;
         for (scope, scores) in self.scores.iter_mut().enumerate() {
-            if scope == 1 && (from == 0 || to == 0) {
-                continue;
+            if from != 0 && (scope == 0 || scope == reasons::scope_of(taker)) {
+                scores[usize::from(from)].count(if hit.heal { HEALING } else { DAMAGE }, second, (from, taker, taker), name, icon, hit, hero);
             }
-            if from != 0 && hit.amount > 0.0 {
-                scores[usize::from(from)].count(if hit.heal { HEALING } else { DAMAGE }, second, from, to, name, icon, hit);
-            }
-            if to != 0 && !hit.heal {
-                if hit.amount > 0.0 {
-                    scores[usize::from(to)].count(TAKEN, second, from, from, name, icon, hit);
-                }
+            if to != 0 && !hit.heal && (scope == 0 || scope == reasons::scope_of(giver)) {
+                scores[usize::from(to)].count(TAKEN, second, (from, giver, to), name, icon, hit, hero);
                 scores[usize::from(to)].absorbed += hit.absorbed;
             }
         }
@@ -165,7 +174,10 @@ pub(super) struct Meter {
     /// What was chosen in the picture of the replay a picture ago.
     chosen: u16,
     what: usize,
-    only_heroes: bool,
+    /// Who the other side is: reasons::SCOPES.
+    scope: usize,
+    /// The abilities whose targets are shown.
+    unfolded: BTreeSet<(usize, u8, &'static str)>,
     now: Measure,
     before: Option<Measure>,
     /// The seeking of the replay ended the measure; the next one begins when it is over.
@@ -187,7 +199,7 @@ pub(super) struct Meter {
 impl Default for Meter {
     fn default() -> Self {
         Self {
-            open: false, running: false, group: 0, everybody: false, alone: None, chosen: 0, what: DAMAGE, only_heroes: false, now: Measure::default(), before: None, cut: false, waits: false, last: 0, heroes: Default::default(),
+            open: false, running: false, group: 0, everybody: false, alone: None, chosen: 0, what: DAMAGE, scope: 1, unfolded: BTreeSet::new(), now: Measure::default(), before: None, cut: false, waits: false, last: 0, heroes: Default::default(),
             bodies: HashMap::new(), names: HashMap::new(), shown_icons: 0, shown_rows: Vec::new(), dummies: BTreeMap::new(), owner: 0, armor: 0, hp: 5000, reset: 5, request: false,
         }
     }
@@ -195,9 +207,14 @@ impl Default for Meter {
 impl Meter {
     pub fn report(&self) -> serde_json::Value {
         serde_json::json!({
-            "open": self.open, "running": self.running, "waits": self.waits, "everybody": self.everybody, "seconds": self.now.seconds(), "group": players(self.group).collect::<Vec<_>>(), "alone": self.alone, "what": self.what, "only_heroes": self.only_heroes,
+            "open": self.open, "running": self.running, "waits": self.waits, "everybody": self.everybody, "seconds": self.now.seconds(), "group": players(self.group).collect::<Vec<_>>(), "alone": self.alone, "what": self.what, "only_heroes": self.scope == 1,
             "sums": (1..=10usize).map(|player| self.now.scores[0][player].sums).collect::<Vec<_>>(), "icons": self.shown_icons,
             "rows": self.shown_rows.iter().map(|(player, name, sum, icon)| serde_json::json!([player, name, sum, icon])).collect::<Vec<_>>(),
+            "scope": self.scope, "parted": hots_play::play::why::PARTED.load(std::sync::atomic::Ordering::Relaxed),
+            "unfolded": self.unfolded.iter().flat_map(|(what, whose, name)| {
+                let group = self.alone.map_or(self.group, |player| 1 << player);
+                players(group).filter_map(move |player| self.now.scores[self.scope][player].lines[*what].get(&(*whose, *name)).map(|line| serde_json::json!([player, whose, name, reasons::report(line, &self.heroes, *whose)])))
+            }).collect::<Vec<_>>(),
             "unnamed": self.names.iter().filter(|(_, name)| name.0 == "Прочее").map(|(key, _)| key.0.clone()).collect::<Vec<_>>(),
             "dummies": self.dummies.iter().map(|(tag, one)| (*tag, one.damage, one.healing)).collect::<Vec<_>>(),
         })
@@ -449,6 +466,8 @@ struct Row<'a> {
     length: f32,
     share: f32,
     color: Color32,
+    /// How far what is below the row is unfolded; `None`: there is nothing below it.
+    open: Option<f32>,
 }
 fn row(ui: &mut egui::Ui, place: Rect, row: &Row, clickable: bool, picture: impl FnOnce(&egui::Painter, Rect, f32)) -> egui::Response {
     let p = kit::pal(ui);
@@ -461,12 +480,17 @@ fn row(ui: &mut egui::Ui, place: Rect, row: &Row, clickable: bool, picture: impl
     let pic = Rect::from_min_size(place.min + Vec2::splat(5.0), Vec2::splat(side));
     picture(&painter, pic, shown);
     let left = pic.right() + 10.0;
-    let right = place.right() - 8.0;
+    let right = place.right() - if row.open.is_some() { 24.0 } else { 8.0 };
     let length = ui.ctx().animate_value_with_time(row.id.with("length"), row.length.clamp(0.0, 1.0), 0.28);
     let track = Rect::from_min_max(Pos2::new(left, place.bottom() - 8.0), Pos2::new(right, place.bottom() - 4.0));
     painter.rect_filled(track, 2.0, p.control_hover.gamma_multiply(shown));
     let full = Rect::from_min_size(track.min, Vec2::new((track.width() * length * shown).max(2.0), track.height()));
     painter.rect_filled(full, 2.0, row.color.gamma_multiply(shown));
+    if let Some(open) = row.open {
+        let turn = egui::emath::Rot2::from_angle(open * std::f32::consts::FRAC_PI_2);
+        let corners = [Vec2::new(-2.5, -4.5), Vec2::new(2.0, 0.0), Vec2::new(-2.5, 4.5)].map(|corner| Pos2::new(place.right() - 10.0, place.center().y) + turn * corner);
+        painter.add(egui::Shape::line(corners.to_vec(), Stroke::new(1.6_f32, kit::mix(p.text_tertiary, p.text, hovered.max(open)).gamma_multiply(shown))));
+    }
     let text = |color: Color32| color.gamma_multiply(shown);
     let value = painter.layout_no_wrap(row.value.clone(), FontId::new(14.0, crate::theme::semibold()), text(p.text));
     let middle = place.top() + 12.0;
@@ -502,7 +526,7 @@ pub fn window(ctx: &egui::Context, app: &mut NativeApp) {
         head(ui, &mut m);
         group(ui, engine, &mut m, &faces);
         numbers(ui, &mut m);
-        let most = (ctx.content_rect().height() - 430.0).clamp(150.0, 430.0);
+        let most = (ctx.content_rect().height() - 468.0).clamp(150.0, 430.0);
         egui::ScrollArea::vertical().id_salt("meter rows").max_height(most).min_scrolled_height(most).auto_shrink([false, true]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             rows(ui, ctx, &mut m, &faces, assets);
@@ -540,9 +564,11 @@ fn head(ui: &mut egui::Ui, m: &mut Meter) {
         }
         let seconds = m.now.seconds();
         ui.label(kit::semibold(if seconds < 60.0 { format!("{} с", tenth(seconds)) } else { clock(seconds) }, 16.0).color(p.text));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            kit::segmented(ui, "meter-scope", &mut m.only_heroes, &[(false, "Всё", None), (true, "Герои", None)]);
-        });
+    });
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        ui.label(RichText::new("Цели").size(13.0).color(p.text_secondary));
+        kit::segmented(ui, "meter-scope", &mut m.scope, &reasons::SCOPES.map(|(scope, label)| (scope, label, None)));
     });
     if m.waits || m.cut && !m.running {
         ui.label(RichText::new(if m.waits { "Замер начнётся сразу после перемотки" } else { "Перемотка остановила замер. F9 начнёт новый." }).size(12.0).color(p.warning));
@@ -646,7 +672,7 @@ fn short(name: &str) -> String {
 fn numbers(ui: &mut egui::Ui, m: &mut Meter) {
     let p = kit::pal(ui);
     let shown = m.alone.map_or(m.group, |player| 1 << player);
-    let scope = usize::from(m.only_heroes);
+    let scope = m.scope;
     let seconds = m.now.seconds().max(1.0 / LOOPS);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
@@ -710,11 +736,12 @@ fn numbers(ui: &mut egui::Ui, m: &mut Meter) {
 }
 fn rows(ui: &mut egui::Ui, ctx: &egui::Context, m: &mut Meter, faces: &[Face], assets: &mut crate::runtime_ui_assets::RuntimeUiAssets) {
     let p = kit::pal(ui);
-    let scope = usize::from(m.only_heroes);
+    let scope = m.scope;
     let what = m.what;
     let color = color_of(what);
     let seconds = m.now.seconds().max(1.0 / LOOPS);
     let scores = &m.now.scores[scope];
+    let heroes = m.heroes.clone();
     let of = |player: u8| faces.iter().find(|one| one.player == player);
     let wide = ui.available_width() - 10.0;
     // one below the other; when the order changes they go to their new places
@@ -733,7 +760,7 @@ fn rows(ui: &mut egui::Ui, ctx: &egui::Context, m: &mut Meter, faces: &[Face], a
         for (k, (player, sum)) in heroes.into_iter().enumerate() {
             let Some(one) = of(player) else { continue };
             let id = egui::Id::new(("meter hero", player));
-            let told = Row { id, title: &one.name, under: one.nick.clone().unwrap_or_default(), value: number(sum), rate: format!("{}/с", number(sum / seconds)), length: sum / most, share: sum / whole, color: side(&p, player) };
+            let told = Row { id, title: &one.name, under: one.nick.clone().unwrap_or_default(), value: number(sum), rate: format!("{}/с", number(sum / seconds)), length: sum / most, share: sum / whole, color: side(&p, player), open: None };
             let response = row(ui, place(all, id, k, 46.0), &told, true, |painter, rect, shown| face(painter, rect.center(), rect.width() / 2.0, one, side(&p, player), shown));
             if response.clicked() {
                 m.alone = if m.alone == Some(player) { None } else { Some(player) };
@@ -762,9 +789,32 @@ fn rows(ui: &mut egui::Ui, ctx: &egui::Context, m: &mut Meter, faces: &[Face], a
     m.shown_rows.clear();
     if !lines.is_empty() {
         ui.label(kit::semibold(if what == TAKEN { "От чего" } else { "Умения" }, 12.5).color(p.text_secondary));
-        let all = list(ui, lines.len(), 46.0);
+        // where each row begins: below the rows before it and all they have unfolded
+        const HIGH: f32 = 46.0;
+        let mut tops = vec![0.0_f32];
+        let mut below = Vec::new();
+        for ((player, name), line) in &lines {
+            let id = egui::Id::new(("meter line", what, *player, *name));
+            let t = ctx.animate_bool_with_time(id.with("open"), m.unfolded.contains(&(what, *player, *name)), 0.2);
+            let high = ctx.data(|data| data.get_temp::<f32>(id.with("high"))).unwrap_or(line.targets.len() as f32 * 54.0);
+            below.push((t, high));
+            tops.push(tops[tops.len() - 1] + HIGH + (t * high).round());
+        }
+        let all = ui.allocate_exact_size(Vec2::new(wide, tops[lines.len()]), Sense::hover()).0;
+        let mut pressed = None;
         for (k, ((player, name), line)) in lines.iter().enumerate() {
             let id = egui::Id::new(("meter line", what, *player, *name));
+            let at = ctx.animate_value_with_time(id.with("place"), k as f32, 0.25).clamp(0.0, k.max(lines.len() - 1) as f32);
+            let top = all.top() + egui::lerp(tops[at.floor() as usize]..=tops[at.ceil() as usize], at.fract());
+            let (t, high) = below[k];
+            if t > 0.0 {
+                let under = Rect::from_min_size(Pos2::new(all.left(), top + HIGH), Vec2::new(wide, high.max(60.0)));
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(under).id_salt(id.with("below")));
+                child.set_clip_rect(Rect::from_min_size(under.min, Vec2::new(wide, t * high)).intersect(ui.clip_rect()));
+                reasons::unfolded(&mut child, id, line, &heroes, *player, what, faces, assets, t);
+                let high = child.min_rect().height();
+                ctx.data_mut(|data| data.insert_temp(id.with("high"), high));
+            }
             let texture = line.icon.and_then(|path| assets.texture(ctx, path));
             m.shown_icons += usize::from(texture.is_some());
             m.shown_rows.push((*player, name, line.sum, texture.is_some()));
@@ -773,15 +823,16 @@ fn rows(ui: &mut egui::Ui, ctx: &egui::Context, m: &mut Meter, faces: &[Face], a
                 Some(one) => format!("{}  ·  {hits}", one.name),
                 None => hits,
             };
-            let told = Row { id, title: name, under, value: number(line.sum), rate: format!("{}/с", number(line.sum / seconds)), length: line.sum / most, share: line.sum / whole, color };
-            let response = row(ui, place(all, id, k, 46.0), &told, false, |painter, rect, shown| {
+            let told = Row { id, title: name, under, value: number(line.sum), rate: format!("{}/с", number(line.sum / seconds)), length: line.sum / most, share: line.sum / whole, color, open: Some(t) };
+            let response = row(ui, Rect::from_min_size(Pos2::new(all.left(), top), Vec2::new(wide, HIGH)), &told, true, |painter, rect, shown| {
                 painter.rect_filled(rect, 7.0, kit::mix(color, Color32::BLACK, 0.7).gamma_multiply(shown));
                 match texture {
                     Some(texture) => {
                         painter.add(egui::epaint::RectShape::filled(rect, egui::CornerRadius::same(7), Color32::WHITE.gamma_multiply(shown)).with_texture(texture, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0))));
                     }
                     None => {
-                        painter.text(rect.center(), Align2::CENTER_CENTER, if what == HEALING { icons::HEART } else { icons::SPARKLE }, FontId::proportional(18.0), color.gamma_multiply(shown));
+                        let glyph = if *player == 0 { reasons::glyph(line.giver) } else if what == HEALING { icons::HEART } else { icons::SPARKLE };
+                        painter.text(rect.center(), Align2::CENTER_CENTER, glyph, FontId::proportional(18.0), color.gamma_multiply(shown));
                     }
                 }
                 painter.rect_stroke(rect, 7.0, Stroke::new(1.0_f32, p.stroke_strong.gamma_multiply(shown)), StrokeKind::Inside);
@@ -790,7 +841,15 @@ fn rows(ui: &mut egui::Ui, ctx: &egui::Context, m: &mut Meter, faces: &[Face], a
                 }
             });
             let mean = line.sum / line.count.max(1) as f32;
-            kit::tip(response, name, None, Some(&format!("В среднем {} за раз, сильнейшее {}", number(mean), number(line.most))));
+            if response.clicked() {
+                pressed = Some((what, *player, *name));
+            }
+            kit::tip(response, name, None, Some(&format!("В среднем {} за раз, сильнейшее {}\nЩелчок: по кому пришлось и почему урон разный", number(mean), number(line.most))));
+        }
+        if let Some(one) = pressed {
+            if !m.unfolded.remove(&one) {
+                m.unfolded.insert(one);
+            }
         }
     }
 
@@ -802,7 +861,7 @@ fn rows(ui: &mut egui::Ui, ctx: &egui::Context, m: &mut Meter, faces: &[Face], a
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::splat(6.0);
             for (player, sum) in others {
-                let name = of(player).map_or("Не герои", |one| one.name.as_str());
+                let name = of(player).map_or(reasons::label(player), |one| one.name.as_str());
                 let text = ui.painter().layout_no_wrap(number(sum), FontId::new(13.0, crate::theme::semibold()), p.text);
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(text.size().x + 46.0, 30.0), Sense::hover());
                 ui.painter().rect_filled(rect, 15.0, if response.hovered() { p.control_hover } else { p.control });
@@ -810,11 +869,11 @@ fn rows(ui: &mut egui::Ui, ctx: &egui::Context, m: &mut Meter, faces: &[Face], a
                 match of(player) {
                     Some(one) => face(ui.painter(), at, 12.0, one, side(&p, player), 1.0),
                     None => {
-                        ui.painter().text(at, Align2::CENTER_CENTER, icons::CUBE, FontId::proportional(15.0), p.text_tertiary);
+                        ui.painter().text(at, Align2::CENTER_CENTER, reasons::glyph(player), FontId::proportional(15.0), p.text_tertiary);
                     }
                 }
                 ui.painter().galley(Pos2::new(rect.left() + 32.0, rect.center().y - text.size().y / 2.0), text, p.text);
-                kit::tip(response, name, None, (player == 0).then_some("Миньоны, постройки, лагеря и призванные существа"));
+                kit::tip(response, name, None, None);
             }
         });
     }
@@ -857,7 +916,7 @@ fn dummies(ui: &mut egui::Ui, engine: &mut Engine, m: &mut Meter) {
     });
 }
 
-/// `engine ar meter ...` of TANK_FIELD_AUTOMATION: toggle | close | group PLAYER... | add PLAYER... | remove PLAYER... | alone PLAYER|- | show damage|healing|taken | scope all|heroes
+/// `engine ar meter ...` of TANK_FIELD_AUTOMATION: toggle | close | group PLAYER... | add PLAYER... | remove PLAYER... | alone PLAYER|- | show damage|healing|taken | scope all|heroes|units|buildings | unfold ROWS|-
 pub(super) fn automation(engine: &mut Engine, words: &[&str]) -> Result<(), String> {
     let bits = |words: &[&str]| words.iter().try_fold(0u16, |all, word| word.parse::<u16>().ok().filter(|player| (1..=10).contains(player)).map(|player| all | 1 << player)).ok_or("players go from 1 to 10".to_owned());
     let mut m = std::mem::take(&mut engine.ar.meter);
@@ -871,7 +930,12 @@ pub(super) fn automation(engine: &mut Engine, words: &[&str]) -> Result<(), Stri
             ["alone", "-"] => m.alone = None,
             ["alone", player] => m.alone = Some(player.parse().map_err(|_| "a player's number")?),
             ["show", what] => m.what = ["damage", "healing", "taken"].iter().position(|one| one == what).ok_or("damage, healing or taken")?,
-            ["scope", what] => m.only_heroes = *what == "heroes",
+            ["scope", what] => m.scope = ["all", "heroes", "units", "buildings"].iter().position(|one| one == what).ok_or("all, heroes, units or buildings")?,
+            ["unfold", "-"] => m.unfolded.clear(),
+            ["unfold", rows] => {
+                let rows: usize = rows.parse().map_err(|_| "how many of the upper rows")?;
+                m.unfolded = m.shown_rows.iter().take(rows).map(|row| (m.what, row.0, row.1)).collect();
+            }
             _ => return Err(format!("meter: no command {words:?}")),
         }
         Ok(())
@@ -884,8 +948,10 @@ pub(super) fn automation(engine: &mut Engine, words: &[&str]) -> Result<(), Stri
 mod tests {
     use super::*;
 
+    /// The units of these tests: 101 and 106 heroes, 900 a minion, 901 a building.
     fn hit(player: u8, source: u32, victim: u32, heal: bool, amount: f32, effect: &str) -> combat::Hit {
-        combat::Hit { tick: 32, victim, source, player, heal, amount, absorbed: 5.0, effect: effect.into() }
+        let sort = |tag| match tag { 900 => 5, 901 => 3, _ => 1 };
+        combat::Hit { tick: 32, victim, source, player, heal, amount, absorbed: if heal { 0.0 } else { 5.0 }, effect: effect.into(), of: sort(victim), by: sort(source), why: None }
     }
 
     #[test]
@@ -920,6 +986,47 @@ mod tests {
         assert_eq!(one.scores[0][1].lines[DAMAGE].values().next().map(|line| (line.count, line.most)), Some((2, 60.0)));
         assert_eq!(one.scores[0][1].seconds[1][DAMAGE], 100.0);
         assert_eq!(one.seconds(), 2.0);
+    }
+
+    #[test]
+    fn the_filter_parts_heroes_units_and_buildings() {
+        let bodies = HashMap::from([(101, 1), (106, 6)]);
+        let (mut names, heroes) = (HashMap::new(), std::array::from_fn(|_| String::new()));
+        let mut one = Measure { start: 16, end: 48, ..Measure::default() };
+        for (victim, amount) in [(106, 60.0), (900, 40.0), (901, 25.0)] {
+            one.count(&hit(1, 101, victim, false, amount, "JainaBlizzardDamage"), &bodies, &mut names, &heroes);
+        }
+        one.count(&hit(15, 901, 101, false, 9.0, "TowerDamage"), &bodies, &mut names, &heroes);
+        assert_eq!(std::array::from_fn::<_, 4, _>(|scope| one.sum(scope, 1 << 1, DAMAGE)), [125.0, 60.0, 40.0, 25.0]);
+        assert_eq!(std::array::from_fn::<_, 4, _>(|scope| one.sum(scope, 1 << 1, TAKEN)), [9.0, 0.0, 0.0, 9.0]);
+        let line = one.scores[0][1].lines[DAMAGE].values().next().unwrap();
+        assert_eq!(line.targets.iter().map(|one| (*one.0, one.1.sum)).collect::<Vec<_>>(), [(6, 60.0), (11, 40.0), (14, 25.0)]);
+    }
+
+    #[test]
+    fn the_reasons_of_a_hit_add_up_to_it() {
+        // 200 and a half more for a chilled target, a tenth more from a talent of the one who strikes, 20 armor less, and a shield
+        let why = hots_play::play::why::Why {
+            given: 320.0, flat: 0.0, launcher: 1.1, dealt: 1.1, added: 0.0, more: 0.5, conditions: vec![("JainaTargetHasChilledDamageBonus".into(), 0.5, true)], came: 320.0, left: 320.0, his: Vec::new(),
+            armor: -20.0, own_armor: 0.0, armors: vec![("TassadarBlackHoleKugelblitzArmorDebuff".into(), -20.0)], passes: 0, after: 384.0, bound: 0.0, changes: Vec::new(), shields: Vec::new(), over: 0.0, upon: vec!["JainaArcaneIntellectSpellPower".into(), "JainaFrostboltPierceCounter".into()],
+        };
+        let mut one = hit(1, 101, 106, false, 334.0, "JainaConeOfColdDamage");
+        (one.absorbed, one.why) = (50.0, Some(Box::new(why)));
+        let (plain, all) = reasons::of(&one, "Jaina").unwrap();
+        assert!((plain - 200.0).abs() < 0.01);
+        assert!((plain + all.iter().map(|one| one.1).sum::<f32>() - 334.0).abs() < 0.01);
+        let told: Vec<_> = all.iter().map(|(reason, by)| (reason.kind, reason.name.as_str(), reason.value, by.round() as i32)).collect();
+        assert_eq!(told, [
+            (reasons::Kind::Launcher, "JainaArcaneIntellectSpellPower", 10, 20),
+            (reasons::Kind::Condition, "JainaTargetHasChilledDamageBonus", 50, 100),
+            (reasons::Kind::Armor, "TassadarBlackHoleKugelblitzArmorDebuff", -20, 64),
+            (reasons::Kind::Shield, "", 0, -50),
+        ]);
+        for (id, name) in [("JainaArcaneIntellectSpellPower", "Чародейский интеллект"), ("JainaTargetHasChilledDamageBonus", "Обморожение"), ("TassadarBlackHoleKugelblitzArmorDebuff", "Черная дыра")] {
+            let found = game_ui_catalog::of_upon(id, &["Jaina"]);
+            assert_eq!(found.name, Some(name), "{id}");
+            assert!(found.icon.is_some(), "{id} has no icon");
+        }
     }
 
     #[test]

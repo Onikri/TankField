@@ -106,6 +106,33 @@ pub fn of_effect(effect: &str, hero: &str) -> Option<(&'static str, Option<&'sta
     Some((name.split(" - ").next().unwrap_or(name).trim(), icon))
 }
 
+/// An effect upon a unit, or a condition of a damage effect: the button it belongs to, and whether it changes the damage its bearer deals.
+#[derive(Clone, Copy, Default)]
+pub struct Upon {
+    pub name: Option<&'static str>,
+    pub icon: Option<&'static str>,
+    pub deals: bool,
+}
+/// By the game's own data (tools/effects/effect_names.py, UPON). `heroes`: whose it may be, the likeliest first, where the same one is several heroes'.
+pub fn of_upon(id: &str, heroes: &[&str]) -> Upon {
+    static UPON: OnceLock<HashMap<&'static str, Vec<(&'static str, &'static str, bool)>>> = OnceLock::new();
+    let all = UPON.get_or_init(|| {
+        let mut all: HashMap<_, Vec<_>> = HashMap::new();
+        for line in include_str!("upon.tsv").lines() {
+            let mut parts = line.split('\t');
+            if let (Some(name), Some(hero), Some(button), Some(deals)) = (parts.next(), parts.next(), parts.next(), parts.next()) {
+                all.entry(name).or_default().push((hero, button, deals == "1"));
+            }
+        }
+        all
+    });
+    let Some(of) = all.get(id) else { return Upon::default() };
+    let one = heroes.iter().chain(&[""]).find_map(|hero| of.iter().find(|one| one.0 == *hero)).unwrap_or(&of[0]);
+    let found = button(one.1).map(|one| (one.name.as_str(), one.icon_source.as_deref())).filter(|one| !one.0.is_empty())
+        .or_else(|| talent(one.1).map(|one| (one.name.as_str(), one.icon_source.as_deref())));
+    Upon { name: found.map(|one| one.0.split(" - ").next().unwrap_or(one.0).trim()), icon: found.and_then(|one| one.1), deals: one.2 }
+}
+
 pub fn talent(id: &str) -> Option<&'static UiTalentDefinition> {
     catalog().talents.get(id).or_else(|| {
         catalog()

@@ -2,6 +2,57 @@
 
 [Все разделы](README.md)
 
+## [native/hots-native-app/src/map_editor/palette.rs](../../../native/hots-native-app/src/map_editor/palette.rs)
+
+The compact palette and the larger catalog share the same selection.
+
+- [L18](../../../native/hots-native-app/src/map_editor/palette.rs#L18) <code>pub(super) fn row( ui: &amp;mut egui::Ui, p: &amp;Palette, label: &amp;str, beside: &amp;str, selected: bool, lit: Color32, ) -&gt; egui::Response</code> Вызовы и конструкции <code>available_width, painter, layout, proportional, let, allocate_exact_size</code>
+- [L71](../../../native/hots-native-app/src/map_editor/palette.rs#L71) <code>pub(super) fn caption(name: &amp;str) -&gt; String</code> Вызовы и конструкции <code>chars, next, to_uppercase, chain</code>
+- [L79](../../../native/hots-native-app/src/map_editor/palette.rs#L79) <code>fn category_title(sort: Sort) -&gt; &amp;&#x27;static str</code> Вызовы и конструкции <code>find, map_or</code>
+- [L87](../../../native/hots-native-app/src/map_editor/palette.rs#L87) <code>fn common_start(a: &amp;str, b: &amp;str) -&gt; String</code> The parts between &quot;·&quot; and &quot;,&quot; both names begin with. A name is not cut inside such a part: &quot;Башня крепости&quot; stays what it is. · Вызовы и конструкции <code>trim_start, starts_with, char_indices, zip, chars, take_while</code>
+- [L102](../../../native/hots-native-app/src/map_editor/palette.rs#L102) <code>fn after&lt;&#x27;a&gt;(label: &amp;&#x27;a str, prefix: &amp;str) -&gt; Option&lt;&amp;&#x27;a str&gt;</code> What is left of a name after the words its whole group begins with; none: it does not begin with them as words. · Вызовы и конструкции <code>strip_prefix, starts_with, then, trim_start_matches</code>
+- [L108](../../../native/hots-native-app/src/map_editor/palette.rs#L108) <code>fn card_label( card: &amp;super::library::Card, entry: Option&lt;&amp;hots_map_catalog::Entry&gt;, prefix: &amp;str, number: usize, ) -&gt; String</code> &#96;number&#96;: which of its group it is. · Вызовы и конструкции <code>map_or_else, caption, label, is_empty, after, unwrap_or</code>
+- [L129](../../../native/hots-native-app/src/map_editor/palette.rs#L129) <code>fn role( card: &amp;super::library::Card, entry: Option&lt;&amp;hots_map_catalog::Entry&gt;, ) -&gt; (&amp;&#x27;static str, &amp;&#x27;static str, bool)</code> Вызовы и конструкции <code>is_some, find, map_or, starts_with, contains, to_lowercase</code>
+- [L194](../../../native/hots-native-app/src/map_editor/palette.rs#L194) <code>fn card_hint( card: &amp;super::library::Card, preview: Option&lt;(&amp;hots_map_catalog::Entry, &amp;hots_map_catalog::Variant)&gt;, ) -&gt; String</code> Вызовы и конструкции <code>caption, let, role, push_str, size, into_iter</code>
+- [L226](../../../native/hots-native-app/src/map_editor/palette.rs#L226) <code>pub(super) fn service_card(library: &amp;Library, card: &amp;super::library::Card) -&gt; bool</code> Вызовы и конструкции <code>is_empty, all, split, next, eq_ignore_ascii_case, unwrap_or_default</code>
+- [L261](../../../native/hots-native-app/src/map_editor/palette.rs#L261) <code>fn filter_combo(ui: &amp;mut egui::Ui, id: &amp;str, value: &amp;mut String, empty: &amp;str, options: &amp;[String])</code> Вызовы и конструкции <code>from_id_salt, width, available_width, truncate, selected_text, is_empty</code>
+- [L281](../../../native/hots-native-app/src/map_editor/palette.rs#L281) <code>pub(super) fn effect(ui: &amp;egui::Ui, p: &amp;Palette, rect: Rect, sign: super::library::Effect)</code> All the sizes of a sign use the same coordinates, including the brush strip. · Вызовы и конструкции <code>painter, with_clip_rect, width, min, height, center</code>
+- [L464](../../../native/hots-native-app/src/map_editor/palette.rs#L464) <code>pub(super) fn picture(ui: &amp;egui::Ui, p: &amp;Palette, rect: Rect, image: Option&lt;egui::TextureId&gt;)</code> Вызовы и конструкции <code>painter, image, from_min_max, text, center, proportional</code>
+- [L484](../../../native/hots-native-app/src/map_editor/palette.rs#L484) <code>pub(super) fn effect_picture( ui: &amp;egui::Ui, p: &amp;Palette, rect: Rect, image: Option&lt;egui::TextureId&gt;, sign: super::library::Effect, )</code> An effect&#x27;s picture fills its place to the edges; the sign stands there until it is drawn. · Вызовы и конструкции <code>effect, size, width, max, height, clamp</code>
+- [L504](../../../native/hots-native-app/src/map_editor/palette.rs#L504) <code>pub(super) fn Editor::palette(&amp;mut self, context: &amp;egui::Context, p: &amp;Palette, _engine: &amp;mut Engine)</code> Вызовы и конструкции <code>prepare, update, remember_placements, left, exact_width, resizable</code>
+- [L646](../../../native/hots-native-app/src/map_editor/palette.rs#L646) <code>fn Editor::remember_placements(&amp;mut self, context: &amp;egui::Context, library: &amp;Library)</code> Вызовы и конструкции <code>history, done, steps, wrapping_sub, last, data_mut</code>
+- [L678](../../../native/hots-native-app/src/map_editor/palette.rs#L678) <code>fn Editor::in_hand_strip(&amp;mut self, ui: &amp;mut egui::Ui, p: &amp;Palette, library: &amp;Library)</code> Вызовы и конструкции <code>first, card_for, caption, name, filter, preview</code>
+- [L750](../../../native/hots-native-app/src/map_editor/palette.rs#L750) <code>fn Editor::fallback(&amp;mut self, ui: &amp;mut egui::Ui, p: &amp;Palette)</code> Вызовы и конструкции <code>add, singleline, hint_text, desired_width, spinner, label</code>
+- [L835](../../../native/hots-native-app/src/map_editor/palette.rs#L835) <code>fn Editor::layouts(&amp;mut self, ui: &amp;mut egui::Ui)</code> Вызовы и конструкции <code>icon_button_sized, clicked</code>
+- [L858](../../../native/hots-native-app/src/map_editor/palette.rs#L858) <code>fn Editor::filters(&amp;mut self, ui: &amp;mut egui::Ui, library: &amp;Library, large: bool)</code> Вызовы и конструкции <code>pal, add, singleline, hint_text, desired_width, available_width</code>
+- [L1102](../../../native/hots-native-app/src/map_editor/palette.rs#L1102) <code>fn Editor::random_settings(&amp;mut self, ui: &amp;mut egui::Ui, p: &amp;Palette)</code> Вызовы и конструкции <code>is_any, menu_button, semibold, set_width, label, size</code>
+- [L1140](../../../native/hots-native-app/src/map_editor/palette.rs#L1140) <code>fn Editor::choose_sort(&amp;mut self, sort: Sort)</code> Вызовы и конструкции <code>clear</code>
+- [L1147](../../../native/hots-native-app/src/map_editor/palette.rs#L1147) <code>fn Editor::cards(&amp;mut self, ui: &amp;mut egui::Ui, p: &amp;Palette, library: &amp;Library, large: bool)</code> Вызовы и конструкции <code>filter, as_str, available_height, available_width, floor, max</code>
+- [L1572](../../../native/hots-native-app/src/map_editor/palette.rs#L1572) <code>fn Editor::star(&amp;mut self, id: &amp;str)</code> Вызовы и конструкции <code>remove, insert, save</code>
+- [L1580](../../../native/hots-native-app/src/map_editor/palette.rs#L1580) <code>fn Editor::take_card(&amp;mut self, library: &amp;Library, dragging: bool)</code> Вызовы и конструкции <code>take_camp, pick, preview, filter_map, add_seeds, pick_decor</code>
+- [L1617](../../../native/hots-native-app/src/map_editor/palette.rs#L1617) <code>pub(super) fn Editor::model_view( &amp;mut self, ui: &amp;mut egui::Ui, p: &amp;Palette, model: &amp;hots_map_catalog::Variant, side: f32, )</code> Вызовы и конструкции <code>let, allocate_exact_size, available_width, drag, input, delta</code>
+- [L1672](../../../native/hots-native-app/src/map_editor/palette.rs#L1672) <code>pub(super) fn Editor::effect_view( &amp;mut self, ui: &amp;mut egui::Ui, p: &amp;Palette, model: &amp;hots_map_catalog::Variant, sign: Effect, side: f32, )</code> An effect playing. · Вызовы и конструкции <code>let, allocate_exact_size, available_width, hover, input, clamp</code>
+- [L1702](../../../native/hots-native-app/src/map_editor/palette.rs#L1702) <code>fn Editor::camp_details(&amp;self, ui: &amp;mut egui::Ui, p: &amp;Palette, library: &amp;Library, kind: CampKind)</code> Вызовы и конструкции <code>guards, label, semibold, color, enumerate, contains</code>
+- [L1731](../../../native/hots-native-app/src/map_editor/palette.rs#L1731) <code>fn Editor::details(&amp;mut self, ui: &amp;mut egui::Ui, p: &amp;Palette, library: &amp;Library)</code> Вызовы и конструкции <code>preview, available_height, clamp, available_width, max, zip</code>
+- [L1911](../../../native/hots-native-app/src/map_editor/palette.rs#L1911) <code>pub(super) fn Editor::catalog(&amp;mut self, ui: &amp;egui::Ui, place: Rect)</code> Вызовы и конструкции <code>pal, ctx, fixed_pos, order, movable, constrain</code>
+- [L1970](../../../native/hots-native-app/src/map_editor/palette.rs#L1970) <code>pub(super) fn Editor::catalog_keys(&amp;mut self, ui: &amp;egui::Ui) -&gt; bool</code> Вызовы и конструкции <code>is_none, is_some, input_mut, consume_key, memory_mut, request_focus</code>
+- [L2009](../../../native/hots-native-app/src/map_editor/palette.rs#L2009) <code>pub(super) fn Editor::drop_card( &amp;mut self, ui: &amp;egui::Ui, response: &amp;egui::Response, engine: &amp;Engine, whole: Rect, size: Vec2, )</code> The card owns the press, so ask the engine for the actual release point. · Вызовы и конструкции <code>told, put_there, let, input, primary_down, latest_pos</code>
+
+## [native/hots-native-app/src/map_editor/passing.rs](../../../native/hots-native-app/src/map_editor/passing.rs)
+
+A map in one file: for a friend, for another computer. It holds what the map&#x27;s own files hold, nothing of the game.
+
+Типы и модули <code>Passing</code>
+
+- [L19](../../../native/hots-native-app/src/map_editor/passing.rs#L19) <code>fn plain(name: &amp;str) -&gt; String</code> Вызовы и конструкции <code>chars, filter, contains, is_control, trim, is_empty</code>
+- [L23](../../../native/hots-native-app/src/map_editor/passing.rs#L23) <code>pub(super) fn come(from: &amp;mut Option&lt;Receiver&lt;Vec&lt;PathBuf&gt;&gt;&gt;) -&gt; Option&lt;PathBuf&gt;</code> Вызовы и конструкции <code>try_recv, into_iter, next</code>
+- [L37](../../../native/hots-native-app/src/map_editor/passing.rs#L37) <code>pub(super) fn Editor::ask_where_to_pass(&amp;mut self)</code> Вызовы и конструкции <code>place_for, plain</code>
+- [L40](../../../native/hots-native-app/src/map_editor/passing.rs#L40) <code>pub(super) fn Editor::ask_what_to_take(&amp;mut self)</code> Вызовы и конструкции <code>choose</code>
+- [L43](../../../native/hots-native-app/src/map_editor/passing.rs#L43) <code>pub(super) fn Editor::go_on_with_the_passing(&amp;mut self, ui: &amp;crate::egui::Ui, engine: &amp;mut Engine)</code> Вызовы и конструкции <code>come, pass, input, filter_map, find, extension</code>
+- [L52](../../../native/hots-native-app/src/map_editor/passing.rs#L52) <code>pub(super) fn Editor::pass(&amp;mut self, path: &amp;Path)</code> Вызовы и конструкции <code>packed, map_err, to_string, write, is_some, say</code>
+- [L65](../../../native/hots-native-app/src/map_editor/passing.rs#L65) <code>pub(super) fn Editor::take_from(&amp;mut self, engine: &amp;mut Engine, path: &amp;Path)</code> It becomes one of the user&#x27;s own maps. · Вызовы и конструкции <code>metadata, map_or, read, map_err, to_string, unpacked</code>
+- [L84](../../../native/hots-native-app/src/map_editor/passing.rs#L84) <code>pub(super) fn Editor::passed_told(&amp;mut self, engine: &amp;mut Engine, is_out: bool, path: &amp;str)</code> &#96;engine editor pass PATH&#96;, &#96;engine editor receive PATH&#96; · Вызовы и конструкции <code>pass, take_from</code>
+
 ## [native/hots-native-app/src/map_editor/pictures.rs](../../../native/hots-native-app/src/map_editor/pictures.rs)
 
 The studio owns its device and all disk I/O. Only a small finished image
@@ -864,3 +915,7 @@ Fluent-style building blocks for Tank Field&#x27;s immediate-mode chrome:
 - [L618](../../../native/hots-native-app/src/ui_kit.rs#L618) <code>pub fn Window&lt;&#x27;a&gt;::fixed_size(mut self, size: impl Into&lt;Vec2&gt;) -&gt; Self</code> Вызовы и конструкции <code>fixed_size</code>
 - [L622](../../../native/hots-native-app/src/ui_kit.rs#L622) <code>pub fn Window&lt;&#x27;a&gt;::anchor(mut self, align: Align2, offset: impl Into&lt;Vec2&gt;) -&gt; Self</code> Вызовы и конструкции <code>anchor</code>
 - [L626](../../../native/hots-native-app/src/ui_kit.rs#L626) <code>pub fn Window&lt;&#x27;a&gt;::show(self, context: &amp;egui::Context, add: impl FnOnce(&amp;mut Ui))</code> Вызовы и конструкции <code>is_some_and, current, let, with, cumulative_pass_nr, data_mut</code>
+
+## [native/hots-native-app/src/upon.tsv](../../../native/hots-native-app/src/upon.tsv)
+
+Таблица данных движка

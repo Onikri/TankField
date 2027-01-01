@@ -134,7 +134,7 @@ static mut MARKS: Vec<(u8, String)> = Vec::new();
 const LOOKED_AFTER: u32 = 4;
 #[path = "hands.rs"] mod hands;
 #[path = "conditions.rs"] pub mod conditions;
-pub use hands::{HUNTERS, PREY, captain::gates_at, go_by as hands_go_by, takes, will::told as will_told};
+pub use hands::{HUNTERS, PREY, captain::gates_at, drill::hears, go_by as hands_go_by, takes, will::told as will_told};
 static mut SCRIPTS: Option<BTreeMap<String, (u32, String)>> = None;
 static mut SENT: [u32; 16] = [0; 16];
 
@@ -228,6 +228,10 @@ pub(super) unsafe fn there(tag: u32) -> Result<u64, String> {
     static PROVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if *PROVE.get_or_init(|| std::env::var_os("PLAY_PROVE").is_some()) { assert!(found == walked(tag), "unit {tag:x}: {found:x?}, in the list {:x?}", walked(tag)) }
     found
+}
+/// Which of these attributes the data give this kind of unit first, from 1 on; 0: none.
+pub(super) unsafe fn first_attribute(kind: &str, of: &[&str]) -> u8 {
+    given_back(|| of.iter().position(|one| field(UNITS, kind, &format!("Attributes[{one}]")) == "1").map_or(0, |k| k as u8 + 1))
 }
 unsafe fn walked(tag: u32) -> Result<u64, String> {
     let (mut index, mut n) = (r16(img(0x2f3d470)), 0);

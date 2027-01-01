@@ -25,6 +25,7 @@ pub mod breaks;
 pub mod disk;
 pub mod facts;
 pub mod combat;
+pub mod why;
 pub mod hsim;
 pub mod kernel;
 pub mod live;
@@ -303,7 +304,7 @@ unsafe fn register(ports: impl Iterator<Item = &'static Port>) -> usize {
             rewind::ASKED[k] = Some(p);
             let run = [rewind::interface as unsafe fn(&[u64]) -> u64, rewind::actor, rewind::interface_read, rewind::interface_mode][k];
             put(p.rva, Box::leak(Box::new(Port { rva: p.rva, name: p.name, args: p.args, result: p.result, floats: p.floats, float_result: p.float_result, run })));
-        } else if let Some(p) = near::takes(p).or_else(|| show::dance::takes(p)).or_else(|| combat::takes(p)).or_else(|| tactics::takes(p)).or_else(|| mind::takes(p)).or_else(|| aim::takes_a_sign(p)) { put(p.rva, p)
+        } else if let Some(p) = near::takes(p).or_else(|| show::dance::takes(p)).or_else(|| combat::takes(p).map(|p| tactics::hears(p).unwrap_or(p))).or_else(|| why::takes(p)).or_else(|| tactics::takes(p)).or_else(|| mind::takes(p)).or_else(|| aim::takes_a_sign(p)) { put(p.rva, p)
         } else if p.rva == rewind::ROOM {
             rewind::ROOMS = Some(p);
             put(p.rva, Box::leak(Box::new(Port { rva: p.rva, name: p.name, args: p.args, result: p.result, floats: p.floats, float_result: p.float_result, run: rewind::room })));

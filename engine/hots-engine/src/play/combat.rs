@@ -100,6 +100,10 @@ unsafe fn source(reference: u64) -> (u32, u8) {
 pub struct Hit {
     pub tick:u32, pub victim:u32, pub source:u32, pub player:u8,
     pub heal:bool, pub amount:f32, pub absorbed:f32, pub effect:String,
+    /// What the victim and the source are, by the attributes of the game's data: see `why::SORTS`.
+    pub of:u8, pub by:u8,
+    /// What an effect has made of it on its way; only of damage.
+    pub why:Option<Box<super::why::Why>>,
 }
 use std::sync::{Mutex,atomic::{AtomicBool,Ordering}};
 static METER:AtomicBool=AtomicBool::new(false);
@@ -109,6 +113,8 @@ pub fn meter(active:bool)->Vec<Hit>{
     let mut hits=HITS.lock().unwrap_or_else(|e|e.into_inner());
     std::mem::take(&mut *hits)
 }
+/// Whether the meter listens.
+pub fn listens()->bool{METER.load(Ordering::Relaxed)}
 unsafe fn observe(e:u64,heal:bool){
     if !METER.load(Ordering::Relaxed) || (heal && r32(e+0x50)!=0) {return}
     let amount=(r32(e+if heal{0x58}else{0x34}) as i32).max(0) as f32/4096.;
@@ -116,7 +122,7 @@ unsafe fn observe(e:u64,heal:bool){
     if amount+absorbed<=0. {return}
     let (source,player)=source(e+if heal{0x28}else{0x50});
     let effect=name_of(r64(e+if heal{0x68}else{0x90}));
-    let hit=Hit{tick:super::LOOP,victim:r32(e+0x24),source,player,heal,amount,absorbed,effect};
+    let hit=Hit{tick:super::LOOP,victim:r32(e+0x24),source,player,heal,amount,absorbed,effect,of:super::why::sort(r32(e+0x24)),by:super::why::sort(source),why:if heal{None}else{super::why::of(r32(e+0x24))}};
     let mut hits=HITS.lock().unwrap_or_else(|e|e.into_inner());
     if hits.len()<32768 {hits.push(hit)}
 }

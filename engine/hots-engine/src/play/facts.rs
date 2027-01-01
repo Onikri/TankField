@@ -72,11 +72,11 @@ struct Facts { out: std::io::BufWriter<std::fs::File>, units: HashMap<u32, Unit>
 static mut FACTS: Option<Option<Facts>> = None;
 
 /// The catalog link `id` of the family whose catalog lies at `[manager + at]`; 0 when there is none.
-unsafe fn link(at: u64, id: u32) -> u64 {
+pub unsafe fn link(at: u64, id: u32) -> u64 {
     let catalog = r64(r64(img(0x3388b18)) + at);
     if catalog == 0 || id >= r32(catalog + 0x90) { 0 } else { r64(r64(catalog + 0xa0) + 8 * id as u64) }
 }
-unsafe fn name_of(link: u64) -> &'static [u8] {
+pub unsafe fn name_of(link: u64) -> &'static [u8] {
     if link == 0 { return b"" }
     std::slice::from_raw_parts(r64(link + 8) as *const u8, (r32(link + 0x10) as usize).min(255))
 }

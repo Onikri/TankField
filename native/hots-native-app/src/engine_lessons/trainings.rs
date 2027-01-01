@@ -320,7 +320,7 @@ fn ever_healed(plan: &mut Plan, heals: Act, every: f32) {
 fn path(hero: &str, level: usize) -> Made {
     let mut plan = Plan::default();
     let start = plan.add([0.0, 0.0], Act::Start);
-    let shoots = Habit { moves: Moves::Box { at: at(0.0, 13.0), size: [24.0, 4.0] }, combos: vec![combo(1, of(level, [4.0, 3.2, 2.6, 2.0]), of(level, [35.0, 60.0, 80.0, 95.0]), 26.0, &["Ability1"])], ..Habit::default() };
+    let shoots = Habit { moves: Moves::Keep { of: 1, near: 8.0, far: 10.5 }, leash: Some(ALL_OF_IT), combos: vec![combo(1, of(level, [4.0, 3.2, 2.6, 2.0]), of(level, [35.0, 60.0, 80.0, 95.0]), 12.0, &["Ability1"])], ..Habit::default() };
     plan.then(start, 0, behave(6, shoots));
     let ring = plan.then(start, 0, Act::Repeat { times: of(level, [6, 7, 8, 9]) });
     let chance = plan.then(ring, 0, Act::Chance);
@@ -375,7 +375,8 @@ fn lane(hero: &str, level: usize) -> Made {
 fn trade(hero: &str, level: usize) -> Made {
     // neither the game's own AI nor «Мастер» goes for anybody on a field without lanes: a habit does
     let button = |slot: &'static str, longer: f32| combo(1, of(level, [9.0, 7.0, 5.5, 5.0]) + longer, of(level, [35.0, 60.0, 85.0, 95.0]), 7.0, &[slot]);
-    let fights = Habit { moves: Moves::Chase { of: 1 }, attack: Some(1), leash: Some(ALL_OF_IT), dodge: of(level, [0.0, 15.0, 35.0, 60.0]), react: 400.0, combos: vec![button("Ability1", 0.0), button("Ability2", 1.5), button("Ability3", 3.0)], ..Habit::default() };
+    // his cooldowns are true ones: the pupil is to strike while they last
+    let fights = Habit { moves: Moves::Chase { of: 1 }, attack: Some(1), leash: Some(ALL_OF_IT), dodge: of(level, [0.0, 15.0, 35.0, 60.0]), react: 400.0, fresh: false, combos: vec![button("Ability1", 0.0), button("Ability2", 1.5), button("Ability3", 3.0)], ..Habit::default() };
     let plan = simple(vec![behave(6, fights)], task("Победите в поединке", vec![Goal::Kill { player: 6 }], 0));
     let other = ["Raynor", "Thrall", "Barbarian", "Illidan"][level];
     Made { scenario: Scenario { plan, ..on_the_arena(&[(1, hero, [-10.0, 0.0], HERO_LEVEL), (6, other, [10.0, 0.0], of(level, [9, 8, 6, 8]))]) }, model: "chase 6; attack 6; dodge 100 1; cast 6 3 100 9 Ability1; cast 6 4 100 6 Ability2; cast 6 5 100 5 Ability3; fresh 0".into() }
@@ -429,7 +430,7 @@ fn point(hero: &str, level: usize) -> Made {
 }
 
 fn peel(hero: &str, level: usize) -> Made {
-    let dives = Habit { moves: Moves::Chase { of: 2 }, attack: Some(2), ..Habit::default() };
+    let dives = Habit { moves: Moves::Chase { of: 2 }, attack: Some(2), fresh: false, combos: vec![combo(2, 6.0, 100.0, 9.0, &["Ability1@unit"]), combo(2, 8.0, 100.0, 4.0, &["Ability2"])], ..Habit::default() };
     let shoots = Habit { moves: Moves::Stand, attack: Some(6), ..Habit::default() };
     let mut plan = simple(vec![behave(6, dives), behave(2, shoots)], task("Не дайте убить керри", vec![Goal::Kill { player: 6 }], of(level, [40, 30, 25, 20])));
     // more stuns than in a match: it is the hand that is trained, not the waiting
@@ -457,7 +458,7 @@ fn finish(hero: &str, level: usize) -> Made {
     Made { scenario: Scenario { plan, ..on_the_arena(&[(1, hero, [-12.0, 0.0], HERO_LEVEL), (6, "Raynor", [-5.0, 0.0], HERO_LEVEL)]) }, model: format!("chase 6; attack 6; cast 6 2 100 9 {}; fresh 0", throws(hero).join(" ")) }
 }
 fn kite(hero: &str, level: usize) -> Made {
-    let chases = Habit { moves: Moves::Chase { of: 1 }, attack: Some(1), ..Habit::default() };
+    let chases = Habit { moves: Moves::Chase { of: 1 }, attack: Some(1), combos: vec![combo(1, of(level, [9.0, 8.0, 7.0, 6.0]), of(level, [35.0, 60.0, 80.0, 95.0]), 9.0, &["Ability1"])], ..Habit::default() };
     let rests = Habit { moves: Moves::Stand, attack: Some(1), ..Habit::default() };
     let mut plan = simple(vec![], task("Убейте Мясника", vec![Goal::Kill { player: 6 }], of(level, [75, 75, 70, 70])));
     // he is as fast as the pupil: without a rest now and then nobody would ever get away
