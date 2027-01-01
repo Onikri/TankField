@@ -507,6 +507,7 @@ pub unsafe fn serve() -> ! {
                 let (until, began) = (now + Duration::from_millis(200), super::surface::now());
                 while (super::LOOP + 1) as f64 <= (*std::ptr::addr_of!(MATCH)).as_ref().unwrap().clock {
                     if !tick() { break }
+                    super::kernel::audio_slice();
                     if Instant::now() > until { break }
                 }
                 super::surface::worked(0, began);
@@ -535,7 +536,15 @@ pub unsafe fn serve() -> ! {
             // a picture with a loop of the match before it takes longer than there is: the next ones make up for it, up to one picture
             let one = Duration::from_secs_f64(1.0 / PICTURES);
             next = (next + one).max(Instant::now() - one);
-            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+            // The virtual mixer shares engine state and cannot run concurrently
+            // with a tick. Service it during the frame budget instead of making
+            // its deadlines wait for the next render.
+            loop {
+                let left = next.saturating_duration_since(Instant::now());
+                if left <= Duration::from_millis(4) { std::thread::sleep(left); break }
+                std::thread::sleep(Duration::from_millis(4));
+                super::kernel::audio_slice();
+            }
         } else if m.playing && !m.speed.is_infinite() { std::thread::sleep(Duration::from_millis(2)) }
     }
 }

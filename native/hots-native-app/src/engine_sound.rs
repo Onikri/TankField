@@ -120,3 +120,70 @@ pub fn page(ui: &mut egui::Ui) {
         keep(&now);
     }
 }
+
+/// Runs on the engine's output thread only. WASAPI handles conversion to the
+/// shared device format. If the endpoint goes away, reopen the default one.
+#[cfg(all(windows, feature = "engine"))]
+pub fn render(rate: u32, fill: &mut dyn FnMut(&mut [i16], bool) -> bool) -> bool {
+    use windows::Win32::System::{Com::*, Threading::*};
+    unsafe {
+        if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() { return false; }
+        let task = AvSetMmThreadCharacteristicsW(windows::core::w!("Audio"), &mut 0);
+        let mut started = false;
+        let result = endpoint(rate, fill, &mut started);
+        if let Ok(task) = task { let _ = AvRevertMmThreadCharacteristics(task); }
+        CoUninitialize();
+        if let Err(error) = result {
+            println!("sound: WASAPI {error}");
+            if started { std::thread::sleep(std::time::Duration::from_millis(20)); }
+        }
+        started
+    }
+}
+
+#[cfg(all(windows, feature = "engine"))]
+unsafe fn endpoint(rate: u32, fill: &mut dyn FnMut(&mut [i16], bool) -> bool, started: &mut bool) -> windows::core::Result<()> {
+    use windows::Win32::{Foundation::*, Media::Audio::*, System::{Com::*, Threading::*}};
+    struct Event(HANDLE);
+    impl Drop for Event {
+        fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0); } }
+    }
+    // Declared first so the event outlives the client on every error path.
+    let ready = Event(CreateEventW(None, false, false, None)?);
+    let list: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+    let device = list.GetDefaultAudioEndpoint(eRender, eConsole)?;
+    let audio: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+    let format = WAVEFORMATEX {
+        wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 2, nSamplesPerSec: rate,
+        nAvgBytesPerSec: rate * 4, nBlockAlign: 4, wBitsPerSample: 16, cbSize: 0,
+    };
+    let mut period = 0;
+    audio.GetDevicePeriod(Some(&mut period), None)?;
+    let flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+    audio.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, (3 * period).max(300_000), 0, &format, None)?;
+    audio.SetEventHandle(ready.0)?;
+    let output: IAudioRenderClient = audio.GetService()?;
+    let capacity = audio.GetBufferSize()?;
+    println!("sound: WASAPI shared, {rate} Hz, {capacity} frames, period {} us", period / 10);
+    loop {
+        let padding = audio.GetCurrentPadding()?;
+        let frames = capacity.saturating_sub(padding);
+        if frames > 0 {
+            let buffer = output.GetBuffer(frames)?;
+            let samples = std::slice::from_raw_parts_mut(buffer.cast::<i16>(), frames as usize * 2);
+            let keep = fill(samples, *started && padding == 0);
+            output.ReleaseBuffer(frames, 0)?;
+            if !keep { break; }
+        }
+        if !*started {
+            audio.Start()?;
+            *started = true;
+        }
+        if WaitForSingleObject(ready.0, 500) != WAIT_OBJECT_0 {
+            println!("sound: WASAPI endpoint stopped responding");
+            break;
+        }
+    }
+    let _ = audio.Stop();
+    Ok(())
+}

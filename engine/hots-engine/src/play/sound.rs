@@ -11,11 +11,15 @@ use std::sync::{atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*}, Mutex};
 /// The memory the library mixes into, and what it holds.
 #[derive(Clone, Copy)]
 struct Ring { at: u64, size: u64, rate: u32, frame: u32 }
-static RING: Mutex<Option<Ring>> = Mutex::new(None);
+static RING: Mutex<Option<Stream>> = Mutex::new(None);
 static mut FORMAT: (u32, u32) = (0, 0); // rate, bytes of a frame
 /// Bytes played since the ring was handed over, and how far it may go: what lies behind is not mixed yet.
 static PLAYED: AtomicU64 = AtomicU64::new(0);
-static ALLOWED: AtomicU64 = AtomicU64::new(0);
+/// Installed by the native Windows client before starting the engine.
+/// Fill returns false on format change. A device underrun is reported by the caller.
+type Output = fn(u32, &mut dyn FnMut(&mut [i16], bool) -> bool) -> bool;
+static OUTPUT: std::sync::OnceLock<Output> = std::sync::OnceLock::new();
+pub fn set_output(output: Output) { let _ = OUTPUT.set(output); }
 /// The bytes of silence that had to be played because nothing was mixed yet: told by `report`.
 static MISSED: AtomicU64 = AtomicU64::new(0);
 /// How often the device had nothing left to play: told by `report`.
@@ -81,11 +85,12 @@ pub fn answer(name: &str) -> Option<Answer> {
         "waveOutWrite" => write,
         "waveOutGetPosition" => |_, a| { // MMTIME: what is asked for (4: bytes), the number
             if super::kernel::STARTS { PLAYED.store((machine().filetime - BORN) * RATE.load(Acquire) as u64 / 10_000_000 * FORMAT.1 as u64, Release) }
-            let at = PLAYED.load(Acquire);
-            // up to the place asked for the last time the ring is mixed; it is as long as four blocks, and the one that is played stays
-            static mut BEFORE: u64 = 0;
-            if let Some(ring) = *open_lock() { ALLOWED.store(BEFORE.min(at) + ring.size * 3 / 4, Release) }
-            BEFORE = at;
+            let mut at = PLAYED.load(Acquire);
+            if !super::kernel::STARTS {
+                if let Some(stream) = open_lock().as_mut() {
+                    at = stream.publish(PLAYED.load(Acquire));
+                }
+            }
             w32(a[1], 4);
             w32(a[1] + 4, at as u32);
             0
@@ -93,7 +98,7 @@ pub fn answer(name: &str) -> Option<Answer> {
         _ => return None,
     } })
 }
-fn open_lock() -> std::sync::MutexGuard<'static, Option<Ring>> { RING.lock().unwrap_or_else(|e| e.into_inner()) }
+fn open_lock() -> std::sync::MutexGuard<'static, Option<Stream>> { RING.lock().unwrap_or_else(|e| e.into_inner()) }
 unsafe fn about(to: u64, room: u64, wide: u64) {
     if to == 0 { return }
     std::ptr::write_bytes(to as *mut u8, 0, room as usize);
@@ -106,18 +111,23 @@ unsafe fn about(to: u64, room: u64, wide: u64) {
 unsafe fn open(_: &mut Machine, a: &[u64; 16]) -> u64 {
     let f = a[2];
     let (kind, channels, rate, bits) = (r16(f), r16(f + 2), r32(f + 4), r16(f + 14));
-    if kind != 1 || channels != 2 || bits != 16 { return BAD_FORMAT }
+    if kind != 1 || channels != 2 || bits != 16 || rate < 8000 || rate > 192000 { return BAD_FORMAT }
     FORMAT = (rate, 4);
     if a[0] != 0 { w64(a[0], DEVICE) }
     0
 }
 unsafe fn write(_: &mut Machine, a: &[u64; 16]) -> u64 {
     let ring = Ring { at: r64(a[1]), size: r32(a[1] + 8) as u64, rate: FORMAT.0, frame: FORMAT.1 };
+    if ring.at == 0 || ring.frame != 4 || ring.size < 16 || ring.size % 4 != 0 { return BAD_FORMAT }
     println!("sound: {} Hz, a ring of {} ms", ring.rate, ring.size * 1000 / (ring.rate * ring.frame) as u64);
     w32(a[1] + 0x18, r32(a[1] + 0x18) | 0x10); // WHDR_INQUEUE
-    (PLAYED.store(0, Release), ALLOWED.store(0, Release));
-    RATE.store(ring.rate, Release);
-    *open_lock() = Some(ring);
+    let stream = Stream::new(ring);
+    {
+        let mut current = open_lock();
+        PLAYED.store(0, Release);
+        RATE.store(ring.rate, Release);
+        *current = Some(stream);
+    }
     BORN = machine().filetime;
     if !super::kernel::STARTS { begins() }
     0
@@ -132,65 +142,68 @@ unsafe fn begins() {
 /// The ring's memory may go now.
 pub fn ends() { *open_lock() = None }
 
-/// The mixer runs cooperatively between parts of a frame. Keep a short reserve
-/// outside its ring, where a slow frame cannot overwrite already mixed samples.
-#[derive(Default)]
-struct Playback {
+/// The engine thread alone touches FMOD's memory. Publish completed PCM once
+/// per position query, before returning ownership of those bytes to the mixer.
+/// Unlike a second prebuffer this queue overlaps the mixer ring.
+struct Stream {
+    ring: Ring,
+    before: Option<u64>,
     samples: std::collections::VecDeque<i16>,
-    volume: f32,
-    source: Option<(u64, u32)>,
     primed: bool,
+    volume: f32,
 }
-fn piece(out: &mut [i16], playback: &mut Playback) {
+impl Stream {
+    fn new(ring: Ring) -> Self {
+        Self { ring, before: None, samples: std::collections::VecDeque::with_capacity(ring.size as usize / 2),
+               primed: false, volume: 0.0 }
+    }
+    unsafe fn publish(&mut self, played: u64) -> u64 {
+        let ring = self.ring;
+        // A position is safe only AFTER FMOD has processed the previous
+        // query. Leave its last quarter alone and copy whole stereo frames.
+        let end = self.before.unwrap_or(played) + (ring.size * 3 / 4 & !3);
+        let mut from = played + self.samples.len() as u64 * 2;
+        while from < end {
+            let offset = from % ring.size;
+            let bytes = (end - from).min(ring.size - offset);
+            let block = std::slice::from_raw_parts((ring.at + offset) as *const i16, bytes as usize / 2);
+            self.samples.extend(block.iter().copied());
+            from += bytes;
+        }
+        // Keep 15 ms of already copied samples beyond the mixer's cursor.
+        // Never advance into uncopied data, even on a delayed callback.
+        let cursor = (played + (ring.rate as u64 * 15 / 1000) * 4).min(from);
+        self.before = Some(cursor);
+        cursor
+    }
+}
+fn piece(out: &mut [i16]) {
     out.fill(0);
-    let guard = open_lock();
-    let Some(ring) = *guard else { *playback = Playback::default(); return };
-    let mut at = PLAYED.load(Acquire);
-    if at == 0 || playback.source != Some((ring.at, ring.rate)) {
-        playback.samples.clear();
-        playback.primed = false;
-        playback.volume = 0.0;
-        playback.source = Some((ring.at, ring.rate));
-    }
+    if out.is_empty() { return }
+    let mut guard = open_lock();
+    let Some(stream) = guard.as_mut() else { return };
+    let queue = &mut stream.samples;
     let bytes = out.len() as u64 * 2;
-    let allowed = ALLOWED.load(Acquire);
-    let queue = &mut playback.samples;
-    // Read only complete 10 ms chunks already released by the mixer.
-    // The device may request several packets at once. Do not start it on a
-    // nearly empty ring, or a single slow render will split the sound again.
-    const RESERVE: usize = 20;
-    let target = out.len() * RESERVE;
-    while queue.len() < target && at + bytes <= allowed {
-        for k in 0..out.len() {
-            queue.push_back(unsafe { std::ptr::read_volatile((ring.at + (at + 2 * k as u64) % ring.size) as *const i16) });
-        }
-        at += bytes;
-    }
-    PLAYED.store(at, Release);
-    drop(guard);
-    if !playback.primed {
-        if queue.len() < target {
-            if !OFF.load(Relaxed) && !QUIET.load(Relaxed) { MISSED.fetch_add(bytes, Relaxed); }
-            return;
-        }
-        playback.primed = true;
-    }
-    if queue.len() < out.len() {
-        playback.primed = false;
+    let start = (stream.ring.rate as usize * 30 / 1000 * 2).min(stream.ring.size as usize / 4);
+    if queue.len() < out.len() || (!stream.primed && queue.len() < start) {
+        stream.primed = false;
+        stream.volume = 0.0;
         if !OFF.load(Relaxed) && !QUIET.load(Relaxed) { MISSED.fetch_add(bytes, Relaxed); }
-        playback.volume = 0.0;
         return;
     }
+    stream.primed = true;
     for (value, sample) in queue.drain(..out.len()).zip(out.iter_mut()) { *sample = value }
-    let volume = &mut playback.volume;
+    PLAYED.fetch_add(bytes, Release);
     let wanted = if queue.is_empty() || QUIET.load(Relaxed) || OFF.load(Relaxed) { 0.0 } else { 1.0 };
+    let mut gain = std::mem::replace(&mut stream.volume, wanted);
+    drop(guard);
+    let volume = &mut gain;
     let step = (wanted - *volume) / (out.len() / 2) as f32;
     let mut loudest = 0;
     for two in out.chunks_exact_mut(2) {
         *volume += step;
         for x in two { loudest = loudest.max(x.unsigned_abs() as u32); *x = (*x as f32 * *volume) as i16 }
     }
-    *volume = wanted;
     LOUDEST.fetch_max(loudest, Relaxed);
 }
 
@@ -204,23 +217,34 @@ fn piece(out: &mut [i16], playback: &mut Playback) {
     fn waveOutReset(out: usize) -> u32;
 }
 #[link(name = "kernel32")] extern "system" { fn CreateEventW(a: usize, stays: i32, set: i32, name: usize) -> usize; fn WaitForSingleObject(h: usize, ms: u32) -> u32; fn GetCurrentThread() -> isize; fn SetThreadPriority(thread: isize, priority: i32) -> i32; }
-const PIECES: usize = 5;
+// WinMM can batch completions every 60 ms even with 10 ms headers.
+const PIECES: usize = 10;
 fn heard() -> bool {
     let set = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
     set("PLAY_HEARD") || !(super::bare::on() || set("TANK_FIELD_AUTOMATION") || unsafe { !super::live::INSIDE })
 }
 /// The thread that plays, 10 ms at a time. PLAY_SOUND_FILE=NAME.wav: into this file, and nothing is heard.
 fn plays() {
-    let mut volume = Playback::default();
-    if let Some(file) = std::env::var_os("PLAY_SOUND_FILE") { return into_a_file(file, volume) }
+    if let Some(file) = std::env::var_os("PLAY_SOUND_FILE") { return into_a_file(file) }
     // Nobody is there to hear it: a match without a picture, pictures into a folder, a trial run of the client by automation. The library mixes on as
     // it does without a device; PLAY_HEARD=1 where the sound itself is tried.
-    if !heard() { loop { let rate = RATE.load(Acquire) as usize; piece(&mut vec![0i16; rate / 100 * 2], &mut volume); std::thread::sleep(std::time::Duration::from_millis(10)) } }
-    unsafe { SetThreadPriority(GetCurrentThread(), 15) }; // THREAD_PRIORITY_TIME_CRITICAL: 10 ms of copying, and never late by a busy processor
+    if !heard() { loop { let rate = RATE.load(Acquire) as usize; piece(&mut vec![0i16; rate / 100 * 2]); std::thread::sleep(std::time::Duration::from_millis(10)) } }
     let silent = std::env::var("PLAY_HEARD").is_ok_and(|v| v == "silent"); // the real device, with nothing to be heard: for trials
     loop {
         // another ring may have another rate; the system's usual device, by its mapper, and when it goes away (headphones) the next one
         let rate = RATE.load(Acquire);
+        if let Some(output) = OUTPUT.get() {
+            if output(rate, &mut |out, dry| {
+                if dry { DRY.fetch_add(1, Relaxed); }
+                if RATE.load(Acquire) != rate { out.fill(0); return false }
+                // An endpoint may ask for many periods on startup.
+                for part in out.chunks_mut(rate as usize / 100 * 2) { piece(part); }
+                if silent { out.fill(0); }
+                true
+            }) { continue }
+        }
+        println!("sound: WinMM fallback, {} ms", PIECES * 10);
+        unsafe { SetThreadPriority(GetCurrentThread(), 2) };
         let frames = rate as usize / 100;
         let mut data = vec![vec![0i16; frames * 2]; PIECES];
         let format = [1u16, 2, rate as u16, (rate >> 16) as u16, (rate * 4) as u16, (rate * 4 >> 16) as u16, 4, 16, 0];
@@ -228,7 +252,7 @@ fn plays() {
         let told = unsafe { if TOLD == 0 { TOLD = CreateEventW(0, 0, 0, 0) } TOLD };
         let mut out = 0usize;
         if unsafe { waveOutOpen(&mut out, u32::MAX, format.as_ptr(), told, 0, 0x5_0000) } != 0 { // CALLBACK_EVENT
-            for _ in 0..100 { piece(&mut data[0], &mut volume); std::thread::sleep(std::time::Duration::from_millis(10)) }
+            for _ in 0..100 { piece(&mut data[0]); std::thread::sleep(std::time::Duration::from_millis(10)) }
             continue
         }
         let size = std::mem::size_of::<Header>() as u32;
@@ -241,7 +265,7 @@ fn plays() {
             for _ in 0..PIECES {
                 let h = &mut headers[next];
                 if unsafe { std::ptr::read_volatile(&h.flags) } & 1 == 0 { break } // WHDR_DONE
-                piece(unsafe { std::slice::from_raw_parts_mut(h.data, frames * 2) }, &mut volume);
+                piece(unsafe { std::slice::from_raw_parts_mut(h.data, frames * 2) });
                 if silent { unsafe { std::ptr::write_bytes(h.data, 0, frames * 2) } }
                 given = given.saturating_add(1);
                 h.flags &= !1;
@@ -257,7 +281,7 @@ fn plays() {
         }
     }
 }
-fn into_a_file(file: std::ffi::OsString, mut volume: Playback) {
+fn into_a_file(file: std::ffi::OsString) {
     use std::io::{Seek, Write};
     let Ok(mut f) = std::fs::File::create(file) else { return };
     let (mut wrote, began) = (0u32, std::time::Instant::now());
@@ -267,7 +291,7 @@ fn into_a_file(file: std::ffi::OsString, mut volume: Playback) {
         let now = RATE.load(Acquire);
         if now != rate { (rate, wrote) = (now, 0); if f.set_len(44).is_err() || f.seek(std::io::SeekFrom::Start(44)).is_err() { return } }
         let mut some = vec![0i16; rate as usize / 100 * 2];
-        piece(&mut some, &mut volume);
+        piece(&mut some);
         let bytes: Vec<u8> = some.iter().flat_map(|x| x.to_le_bytes()).collect();
         if f.write_all(&bytes).is_err() { return }
         wrote += bytes.len() as u32;
@@ -287,7 +311,7 @@ pub fn report() {
         if last.elapsed().as_secs() < 1 { return }
         *last = std::time::Instant::now();
     }
-    let Some(ring) = *open_lock() else { return };
+    let Some(ring) = open_lock().as_ref().map(|stream| stream.ring) else { return };
     let (kept, by) = unsafe { super::kernel::longest() };
     println!("SOUND loop {} played {} ms, missed {} ms, dry {}, loudest {}, longest without a turn {:.1}M counts in {}", unsafe { super::LOOP }, PLAYED.load(Relaxed) * 1000 / (ring.rate * ring.frame) as u64, MISSED.swap(0, Relaxed) * 1000 / (ring.rate * ring.frame) as u64, DRY.swap(0, Relaxed), LOUDEST.swap(0, Relaxed), kept as f64 * 1e-6,
         by.iter().filter(|f| **f != 0).map(|f| format!("{f:x}")).collect::<Vec<_>>().join(" < "));

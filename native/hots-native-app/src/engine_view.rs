@@ -193,6 +193,7 @@ impl Pace {
 }
 impl Engine {
     pub fn start(render_state: &RenderState, context: &egui::Context) -> Result<Self, String> {
+        hots_play::play::sound::set_output(crate::engine_sound::render);
         static STARTED: AtomicBool = AtomicBool::new(false);
         if let Some(why) = obstacle(Some(render_state)) {
             return Err(why);
