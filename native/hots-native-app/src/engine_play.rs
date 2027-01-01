@@ -274,7 +274,8 @@ pub fn in_the_picture(ui: &egui::Ui, engine: &mut Engine, at: Option<[f32; 2]>) 
 pub fn show(context: &egui::Context, app: &mut NativeApp) -> bool {
     cursor::go_on(context);
     let was = app.alone.on;
-    if context.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::F11)) {
+    let binding = crate::engine_keys::capturing(context);
+    if !binding && context.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::F11)) {
         if app.alone.on {
             leave(app);
         } else {
@@ -311,7 +312,7 @@ pub fn show(context: &egui::Context, app: &mut NativeApp) -> bool {
     }
     let busy = |engine: &Engine| engine.tactics.aiming.is_some() || engine.tactics.placing.is_some();
     let free = !app.training.open && !context.wants_keyboard_input() && !app.engine.as_ref().is_some_and(busy);
-    if free && context.input(|input| input.key_pressed(Key::Escape) || input.key_pressed(Key::F10)) {
+    if !binding && free && context.input(|input| input.key_pressed(Key::Escape) || input.key_pressed(Key::F10)) {
         let closed = app.engine.as_mut().is_some_and(|engine| engine.box_of_sand.close()) || std::mem::take(&mut app.replay_list_open);
         app.alone.menu ^= !closed || app.alone.menu;
     }
@@ -357,8 +358,11 @@ fn corner(context: &egui::Context, app: &mut NativeApp) {
         kit::acrylic_frame(&p).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
+                if kit::icon_button(ui, icons::VIDEO_CAMERA, app.camera == crate::CameraMode::Game, true, "Вернуть игровую камеру", None).clicked() {
+                    crate::engine_camera::restore_game(app);
+                }
                 let Some(engine) = &mut app.engine else { return };
-                if kit::icon_button(ui, icons::USER_FOCUS, engine.rig.lock, true, "Камера идёт за героем", Some("L")).clicked() {
+                if kit::icon_button(ui, icons::USER_FOCUS, engine.rig.lock, true, "Камера идёт за героем", Some(&crate::engine_keys::label_of("CameraFollow"))).clicked() {
                     engine.rig.lock ^= true;
                 }
                 if engine.map.hero_at_its_place() {
@@ -397,6 +401,10 @@ fn menu(context: &egui::Context, app: &mut NativeApp) {
         kit::acrylic_frame(&p).inner_margin(egui::Margin::same(14)).show(ui, |ui| {
             ui.set_width(300.0);
             let mut done = kit::menu_item(ui, icons::PLAY, "Продолжить", Some("Esc"), true).clicked();
+            if kit::menu_item(ui, icons::VIDEO_CAMERA, "Вернуть игровую камеру", None, true).clicked() {
+                crate::engine_camera::restore_game(app);
+                done = true;
+            }
             if let Some(engine) = &mut app.engine {
                 if kit::menu_item(ui, icons::SLIDERS_HORIZONTAL, "Песочница: герой и расстановка", None, true).clicked() {
                     (engine.box_of_sand.open, done) = (true, true);

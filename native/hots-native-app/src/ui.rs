@@ -1860,8 +1860,8 @@ pub fn settings_workspace(context: &egui::Context, app: &mut NativeApp) {
                         kit::settings_card(
                             ui,
                             icons::USER_FOCUS,
-                            "Центрировать камеру удержанием пробела",
-                            "Камера следует за выбранным героем, пока удерживается пробел",
+                            "Следовать за героем при удержании клавиши",
+                            "Короткое нажатие центрирует камеру. Клавишу можно выбрать в разделе управления.",
                             |ui| {
                                 kit::toggle_switch(ui, &mut app.center_camera_while_space);
                             },

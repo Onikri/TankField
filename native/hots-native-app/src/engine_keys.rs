@@ -144,7 +144,7 @@ const ENTRIES: [Entry; 125] = [
     e("InventoryButtonUseSelf4", "Активный талант 5", "Alt+5", 5, Act::Own("Active5")),
     e("InventoryButtonUseSelf5", "Активный талант 6", "Alt+6", 5, Act::Own("Active6")),
     e("CameraFollow", "Камера идёт за героем", "L", 8, Act::Follow),
-    e("CameraCenter", "Камера на героя (удерживать)", "Space", 8, Act::Center),
+    e("CameraCenter", "Центрировать камеру на герое", "Space", 8, Act::Center),
     e("CameraMoveUp", "Прокрутка вверх", "Up", 8, Act::Table),
     e("CameraMoveDown", "Прокрутка вниз", "Down", 8, Act::Table),
     e("CameraMoveLeft", "Прокрутка влево", "Left", 8, Act::Table),
@@ -351,7 +351,10 @@ pub fn queued(input: &egui::InputState) -> bool {
     modifiers(input).get(QUEUE.load(Relaxed) as usize).is_some_and(|is| *is)
 }
 fn modifiers(input: &egui::InputState) -> [bool; 3] {
-    [input.modifiers.ctrl || input.modifiers.command, input.modifiers.alt, input.modifiers.shift]
+    flags(input.modifiers)
+}
+fn flags(m: egui::Modifiers) -> [bool; 3] {
+    [m.ctrl || m.command, m.alt, m.shift]
 }
 
 // ---- presets
@@ -548,12 +551,12 @@ impl Keys {
             (self.preset, self.follows) = (Some(free_name("Мои клавиши")), None);
         }
         self.understand();
-        let (Some(name), _) = (self.preset.clone(), std::fs::create_dir_all(folder())) else { return };
-        match std::fs::write(path_of(&name), self.file.text()) {
-            Ok(()) => {}
-            Err(error) => self.page.said = format!("Набор не сохранился: {error}"),
+        let Some(name) = &self.preset else { return };
+        if let Err(error) = std::fs::create_dir_all(folder())
+            .and_then(|_| std::fs::write(path_of(name), self.file.text()))
+            .and_then(|_| std::fs::write(choice(), name)) {
+            self.page.said = format!("Набор не сохранился: {error}");
         }
-        let _ = std::fs::write(choice(), name);
     }
     /// What this key does now: in the views of a person the keys of their group are theirs alone.
     fn counts(&self, entry: &Entry, combo: &Combo) -> bool {
@@ -573,19 +576,29 @@ impl Keys {
     }
     /// The game's own rule: a key belongs to one command of the kind; the other one loses it.
     fn bind(&mut self, name: &'static str, k: usize, combo: Option<Combo>) {
+        self.change_binding(name, k, combo);
+        self.keep();
+    }
+    fn change_binding(&mut self, name: &'static str, k: usize, combo: Option<Combo>) {
         let mut own = self.combos.get(name).cloned().unwrap_or_default();
         own.truncate(2);
         let of_a_person = ENTRIES.iter().any(|entry| entry.name == name && entry.group == PERSON);
         match combo {
             Some(combo) => {
-                own.retain(|other| *other != combo);
+                // Re-recording the primary key must not discard the secondary key.
+                if let Some(old) = own.iter().position(|other| *other == combo) {
+                    if k < own.len() { own.swap(old, k); }
+                } else if k < own.len() {
+                    own[k] = combo;
+                } else {
+                    own.push(combo);
+                }
                 let animations = self.own.len();
                 self.own.retain(|other| other.0 != combo);
                 if self.own.len() != animations {
                     self.page.said = format!("{} больше не на своей анимации", combo.label());
                     self.keep_own();
                 }
-                if k < own.len() { own[k] = combo } else { own.push(combo) }
                 for entry in &ENTRIES {
                     let theirs = self.combos.get(entry.name).cloned().unwrap_or_default();
                     if entry.name != name && (entry.group == PERSON) == of_a_person && theirs.contains(&combo) {
@@ -598,7 +611,6 @@ impl Keys {
             None => return,
         }
         self.write(name, own);
-        self.keep();
     }
     fn keep_own(&mut self) {
         let text: String = self.own.iter().map(|(combo, name)| format!("{}={name}\n", combo.words())).collect();
@@ -648,6 +660,11 @@ pub fn mouse_speed() -> u32 {
     MOUSE_SPEED.load(Relaxed)
 }
 
+pub fn capturing(context: &egui::Context) -> bool {
+    let keys = keys();
+    (keys.page.waits.is_some() || keys.other_waits.is_some()) && keys.page.drawn + 2 >= context.cumulative_pass_nr()
+}
+
 /// The commands whose keys went down in this picture. Asked once a picture.
 pub fn pressed(context: &egui::Context) -> Vec<(&'static str, Act)> {
     let mut keys = keys();
@@ -663,16 +680,16 @@ pub fn pressed(context: &egui::Context) -> Vec<(&'static str, Act)> {
     })));
     let (now, bases) = context.input(|input| {
         let bases: Vec<(Base, [bool; 3])> = input.events.iter().filter_map(|event| match event {
-            Event::Key { pressed: true, repeat: false, .. } => Some((Base::Key(place_of(event)?), modifiers(input))),
-            Event::PointerButton { button, pressed: true, .. } => Some((Base::Mouse(*button), modifiers(input))),
+            Event::Key { pressed: true, repeat: false, modifiers, .. } => Some((Base::Key(place_of(event)?), flags(*modifiers))),
+            Event::PointerButton { button, pressed: true, modifiers, .. } => Some((Base::Mouse(*button), flags(*modifiers))),
             _ => None,
         }).collect();
         (modifiers(input), bases)
     });
-    let before = std::mem::replace(&mut keys.before, now);
     if waits {
         return Vec::new();
     }
+    let before = std::mem::replace(&mut keys.before, now);
     let mut all = Vec::new();
     for (base, held) in bases {
         let of = |all: &[(Combo, String)]| -> Vec<String> { all.iter().filter(|(combo, _)| combo.base == base && combo.fits(held)).map(|own| own.1.clone()).collect() };
@@ -700,10 +717,9 @@ pub fn went_down(ui: &egui::Ui, name: &str) -> bool {
     let Some(entry) = ENTRIES.iter().find(|entry| entry.name == name) else { return false };
     let all = keys.working(entry);
     ui.input(|input| {
-        let now = modifiers(input);
-        input.events.iter().any(|event| match event {
-            Event::Key { pressed: true, repeat: false, .. } => place_of(event).is_some_and(|key| all.iter().any(|combo| combo.base == Base::Key(key) && combo.fits(now))),
-            Event::PointerButton { button, pressed: true, .. } => all.iter().any(|combo| combo.base == Base::Mouse(*button) && combo.fits(now)),
+        input.focused && input.events.iter().any(|event| match event {
+            Event::Key { pressed: true, repeat: false, modifiers, .. } => place_of(event).is_some_and(|key| all.iter().any(|combo| combo.base == Base::Key(key) && combo.fits(flags(*modifiers)))),
+            Event::PointerButton { button, pressed: true, modifiers, .. } => all.iter().any(|combo| combo.base == Base::Mouse(*button) && combo.fits(flags(*modifiers))),
             _ => false,
         })
     })
@@ -803,6 +819,19 @@ pub fn key_button(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug,
         return Some(None);
     }
     None
+}
+/// Camera follow must obey the same modifiers and view as the initial press.
+/// Cast-on-release intentionally uses held() instead.
+pub fn center_down(input: &egui::InputState) -> bool {
+    let keys = keys();
+    if !input.focused || keys.page.waits.is_some() || keys.other_waits.is_some() { return false; }
+    let now = modifiers(input);
+    let Some(entry) = ENTRIES.iter().find(|e| e.name == "CameraCenter") else { return false };
+    keys.combos[entry.name].iter().any(|combo| keys.counts(entry, combo) && combo.fits(now) && match combo.base {
+        Base::None => combo.held == now,
+        Base::Key(key) => input.key_down(keys.names.get(&key).copied().unwrap_or(key)),
+        Base::Mouse(button) => input.pointer.button_down(button),
+    })
 }
 /// The key of this command is down.
 pub fn held(input: &egui::InputState, name: &str) -> bool {
@@ -968,16 +997,16 @@ fn hear(context: &egui::Context, keys: &mut Keys) -> Option<Combo> {
     let combo = context.input_mut(|input| {
         let now = modifiers(input);
         let base = input.events.iter().find_map(|event| match event {
-            Event::Key { pressed: true, repeat: false, .. } => place_of(event).filter(|key| WORDS.iter().any(|word| word.1 == *key)).map(Base::Key),
+            Event::Key { pressed: true, repeat: false, modifiers, .. } => place_of(event).filter(|key| WORDS.iter().any(|word| word.1 == *key)).map(|key| (Base::Key(key), flags(*modifiers))),
             // the plain buttons are for clicks
             Event::PointerButton { button: PointerButton::Primary | PointerButton::Secondary, .. } if now == [false; 3] => None,
-            Event::PointerButton { button, pressed: true, .. } if MOUSE.iter().any(|word| word.1 == *button) => Some(Base::Mouse(*button)),
+            Event::PointerButton { button, pressed: true, modifiers, .. } if MOUSE.iter().any(|word| word.1 == *button) => Some((Base::Mouse(*button), flags(*modifiers))),
             _ => None,
         });
         let alone = now == [false; 3] && keys.before != [false; 3]; // the modifiers let go with nothing else pressed
         input.events.retain(|event| !matches!(event, Event::Key { .. } | Event::Text(_)));
         match base {
-            Some(base) => Some(Combo { held: now, base }),
+            Some((base, held)) => Some(Combo { held, base }),
             None if alone => Some(Combo { held: keys.before, base: Base::None }),
             None => {
                 keys.before = std::array::from_fn(|k| keys.before[k] || now[k]);
@@ -1200,6 +1229,23 @@ mod tests {
         let file = File::parse(text);
         assert_eq!(file.text(), text);
         assert_eq!(file.get("Hotkeys", "PTT"), Some(""));
+    }
+    #[test]
+    fn dual_bindings_survive_reassignment_and_profile_reload() {
+        let mut keys = Keys::nothing();
+        keys.file = File::parse("[Hotkeys]\nCommandButton11=S,J\nCommandButton06=\nCommandButton12=H,K\nCameraCenter=Space,U\n");
+        keys.understand();
+        keys.change_binding("CommandButton11", 0, Combo::parse("S"));
+        keys.change_binding("CommandButton12", 1, Combo::parse("Tab"));
+        keys.change_binding("CameraCenter", 0, Combo::parse("U"));
+        let mut loaded = Keys::nothing();
+        loaded.file = File::parse(&keys.file.text());
+        loaded.understand();
+        let labels = |name: &str| loaded.combos[name].iter().map(Combo::words).collect::<Vec<_>>();
+        assert_eq!(labels("CommandButton11"), ["S", "J"]);
+        assert_eq!(labels("CommandButton12"), ["H", "Tab"]);
+        assert_eq!(labels("CameraCenter"), ["U", "Space"]);
+        assert!(labels("HeroLeaderPanel").is_empty());
     }
     #[test]
     fn combos_are_read_and_written() {

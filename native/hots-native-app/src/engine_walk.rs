@@ -70,8 +70,8 @@ pub fn turned(ui: &egui::Ui) -> Vec2 {
 }
 
 /// The keys that are held become the way he goes; `yaw`: where the head looks, 0 along +y.
-pub fn go_on(ui: &egui::Ui, engine: &mut Engine, yaw: f32) {
-    let writes = ui.ctx().wants_keyboard_input();
+pub fn go_on(ui: &egui::Ui, engine: &mut Engine, yaw: f32, blocked: bool) {
+    let writes = blocked || ui.ctx().wants_keyboard_input();
     let (ways, runs, strikes) = ui.input(|input| {
         let is = |name: &str| input.focused && !writes && held(input, name);
         (engine_keys::WAYS.map(is), is(engine_keys::RUN), input.pointer.primary_down())

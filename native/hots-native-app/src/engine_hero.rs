@@ -92,13 +92,21 @@ pub fn show_tip(ui: &mut egui::Ui, engine: &mut Engine, face: &str, player: u8, 
 
 /// Tab belongs to the game's table, not to egui's way from field to field; told before egui sees the keys.
 pub fn keys(context: &egui::Context, app: &mut NativeApp, raw: &mut egui::RawInput) {
-    let shown = app.engine_draws() || app.alone.on();
+    let shown = app.alone.on() || matches!(app.workspace, crate::Workspace::Tactics | crate::Workspace::Replay);
+    if app.alone.busy() || crate::engine_keys::capturing(context) { return; }
     let Some(engine) = &mut app.engine else { return };
-    if !shown || engine.stage != Stage::Running || !raw.focused || context.wants_keyboard_input() {
+    if !shown || engine.stage != Stage::Running || !raw.focused {
         return;
     }
     if crate::map_editor::is_editing(engine) {
-        return crate::map_editor::raw_keys(engine, raw);
+        if !context.wants_keyboard_input() { crate::map_editor::raw_keys(engine, raw); }
+        return;
+    }
+    if let Some(id) = context.memory(|m| m.focused()) {
+        if egui::TextEdit::load_state(context, id).is_some() { return; }
+        if raw.events.iter().any(|event| matches!(event, Event::Key { pressed: true, .. })) {
+            context.memory_mut(|m| m.surrender_focus(id));
+        }
     }
     raw.events.retain(|event| match event {
         Event::Key { pressed, repeat, modifiers, .. } if crate::engine_keys::is_of("HeroLeaderPanel", event, *modifiers) => {

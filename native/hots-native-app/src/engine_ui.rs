@@ -678,6 +678,14 @@ pub fn press_button(engine: &mut Engine, k: usize, queued: bool) {
     if engine.tactics.unit.is_none() || k >= engine.tactics.card.len() {
         return;
     }
+    if !queued && matches!(engine.tactics.card[k].slot.as_str(), "Stop" | "Hold") {
+        // A delayed hit test or a held right button must not restart movement.
+        let_go(engine);
+        engine.tactics.clicks.clear();
+        if engine.tactics.held.take().is_some() {
+            engine.send(Command::Held { player: engine.tactics.player, at: None });
+        }
+    }
     engine.tactics.on_up = None;
     if engine.tactics.card[k].aims {
         engine.tactics.aiming = Some(k);
@@ -944,7 +952,20 @@ fn cast_here(engine: &mut Engine, name: Option<&'static str>, at: Option<[f32; 2
 fn keys_of_the_hero(ui: &egui::Ui, engine: &mut Engine, at: Option<[f32; 2]>) {
     let all = engine_keys::pressed(ui.ctx());
     let queued = ui.input(engine_keys::queued) && !engine.tactics.walk.leads;
-    let writes = ui.ctx().wants_keyboard_input();
+    if ui.ctx().wants_keyboard_input() || !ui.input(|i| i.focused) || engine_keys::capturing(ui.ctx()) {
+        if engine.tactics.on_up.is_some() { let_go(engine); }
+        return;
+    }
+    if engine.sandbox && !queued {
+        for (_, act) in &all {
+            if let Act::Slot(slot @ ("Stop" | "Hold")) = act {
+                if let Some(k) = button_of(engine, slot).or_else(|| engine.tactics.card.iter().position(|b| b.slot == *slot)) {
+                    press_button(engine, k, false);
+                    return;
+                }
+            }
+        }
+    }
     if let Some(name) = engine.tactics.on_up.filter(|name| !ui.input(|input| engine_keys::held(input, name))) {
         engine.tactics.on_up = None;
         if engine.tactics.aiming.is_some() {
@@ -952,7 +973,7 @@ fn keys_of_the_hero(ui: &egui::Ui, engine: &mut Engine, at: Option<[f32; 2]>) {
         }
     }
     let of_a_group = all.iter().any(|(_, act)| matches!(act, Act::Group(number) if engine.tactics.state.groups.iter().any(|group| group.number == *number)));
-    for (name, act) in all.into_iter().filter(|_| !writes) {
+    for (name, act) in all {
         match act {
             _ if name == engine_keys::PAUSE => engine.send(if engine.playing { Command::Pause } else { Command::Play }),
             _ if name == engine_keys::CANCEL => {
@@ -976,9 +997,7 @@ fn keys_of_the_hero(ui: &egui::Ui, engine: &mut Engine, at: Option<[f32; 2]>) {
             Act::QuickTalents | Act::Table | Act::Center | Act::Walk => {}
         }
     }
-    if !writes {
-        crate::animations::keys(engine);
-    }
+    crate::animations::keys(engine);
 }
 
 /// The engine's picture in place of the client's own scene.
@@ -990,7 +1009,8 @@ pub fn workspace(ui: &mut egui::Ui, rect: Rect, response: &egui::Response, app: 
     if app.engine.as_ref().is_some_and(|engine| engine.stage == Stage::Running) {
         crate::engine_camera::go_on(ui, rect, response, app);
     }
-    let hold = app.hold_right_mouse_move;
+    let controls_open = app.alone.busy() || engine_keys::capturing(ui.ctx());
+    let hold = app.hold_right_mouse_move && !controls_open;
     let Some(engine) = &mut app.engine else { return };
     engine.tactics.right_is_down = hold && !engine.tactics.walk.leads && ui.input(|input| engine_keys::button_is_down(input, engine_keys::GO) && input.focused);
     go_on(engine);
@@ -1011,8 +1031,8 @@ pub fn workspace(ui: &mut egui::Ui, rect: Rect, response: &egui::Response, app: 
         let taken = crate::engine_lessons::in_the_picture(ui, response, engine, place, size) | crate::engine_map::in_the_picture(ui, response, engine, place, size);
         let edited = crate::map_editor::in_the_picture(ui, response, engine, place, size, taken);
         let here = response.hover_pos().filter(|at| place.contains(*at)).map(pixel);
-        let taken = taken | edited | (!edited && crate::engine_play::in_the_picture(ui, engine, here));
-        if !edited {
+        let taken = controls_open || taken | edited | (!edited && crate::engine_play::in_the_picture(ui, engine, here));
+        if !edited && !controls_open {
             crate::engine_hero::in_the_picture(ui, engine, place, size);
         }
         crate::engine_room::in_the_picture(ui, engine, place, size);
@@ -1036,11 +1056,13 @@ pub fn workspace(ui: &mut egui::Ui, rect: Rect, response: &egui::Response, app: 
         }
         let middle = engine.tactics.walk.mouse.then(|| place.center());
         let here = middle.or(response.hover_pos().filter(|at| place.contains(*at))).map(pixel);
-        if !edited {
+        if controls_open {
+            if engine.tactics.on_up.is_some() { let_go(engine); }
+        } else if !edited {
             keys_of_the_hero(ui, engine, here);
         }
         let yaw = engine.rig.looks().unwrap_or_else(|| engine.shared.talk.cameras().shown.view().yaw);
-        crate::engine_walk::go_on(ui, engine, yaw);
+        crate::engine_walk::go_on(ui, engine, yaw, controls_open);
         if let Some(held) = engine.tactics.held.filter(|held| held.asked.is_none()) {
             if let Some(at) = ui.input(|input| input.pointer.latest_pos()).filter(|at| place.contains(*at)) {
                 let asked = Some(engine.ask(Ask::Under(pixel(at))));

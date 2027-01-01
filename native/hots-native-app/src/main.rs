@@ -1621,6 +1621,14 @@ impl eframe::App for NativeApp {
 
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.frame_counter = self.frame_counter.wrapping_add(1);
+        #[cfg(all(windows, feature = "engine"))]
+        // Keep Tab available for rebinding without moving focus to a button that Space would click.
+        if (engine_keys::capturing(context) || (engine_ui::has_the_keys(self)
+            && (self.alone.on() || matches!(self.workspace, Workspace::Tactics | Workspace::Replay))
+            && !self.alone.busy() && !context.wants_keyboard_input()))
+            && context.input(|i| i.key_pressed(egui::Key::Tab)) {
+            context.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        }
         if self.frame_counter == 1 {
             write_runtime_log(&format!("startup: the first frame after {:.2} s", BEGAN.get_or_init(Instant::now).elapsed().as_secs_f32()));
         }

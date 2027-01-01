@@ -217,8 +217,9 @@ fn view(ui: &egui::Ui, rect: Rect, response: &egui::Response, app: &mut NativeAp
             rig.follow = hero(app, engine);
         }
     }
-    let went_to_a_place = places(ui, engine, rig, cameras, map);
-    if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F5)) && !went_to_a_place {
+    let allowed = !app.alone.busy() && !ui.ctx().wants_keyboard_input() && !crate::engine_keys::capturing(ui.ctx());
+    let went_to_a_place = allowed && places(ui, engine, rig, cameras, map);
+    if allowed && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F5)) && !went_to_a_place {
         app.set_camera_mode(match app.camera {
             CameraMode::Third => CameraMode::First,
             CameraMode::First => CameraMode::Game,
@@ -246,7 +247,7 @@ fn view(ui: &egui::Ui, rect: Rect, response: &egui::Response, app: &mut NativeAp
     }
 
     let (delta, shift, scroll, touch, space) = ui.input(|input| {
-        (input.pointer.delta(), input.modifiers.shift, input.smooth_scroll_delta.y, input.multi_touch(), crate::engine_keys::held(input, "CameraCenter"))
+        (input.pointer.delta(), input.modifiers.shift, input.smooth_scroll_delta.y, input.multi_touch(), crate::engine_keys::center_down(input))
     });
     let mut turn = Vec2::ZERO;
     let mut pan = Vec2::ZERO;
@@ -290,10 +291,9 @@ fn view(ui: &egui::Ui, rect: Rect, response: &egui::Response, app: &mut NativeAp
         (yaw, pitch, map.distance(app.camera, aspect, fov) * app.camera_zoom, fov)
     };
     let bounds = crate::map_editor::bounds(engine);
-    let writes = ui.ctx().wants_keyboard_input();
-    let keys = if writes || !(app.alone.on() || engine.tactics.unit.is_some()) { Vec2::ZERO } else { by_the_keys(ui, cameras, rig) };
+    let keys = if !allowed || !(app.alone.on() || engine.tactics.unit.is_some()) { Vec2::ZERO } else { by_the_keys(ui, cameras, rig) };
     // the keys count before the border (0x6ebbd0)
-    let border = if rig.lock { Vec2::ZERO } else if keys != Vec2::ZERO { keys } else if app.alone.on() { at_the_border(ui, rect, cameras, rig) } else { Vec2::ZERO };
+    let border = if !allowed || rig.lock { Vec2::ZERO } else if keys != Vec2::ZERO { keys } else if app.alone.on() { at_the_border(ui, rect, cameras, rig) } else { Vec2::ZERO };
     rig.border = if border == Vec2::ZERO || keys != Vec2::ZERO { 0 } else {
         let part = |way: f32| if way == 0.0 { 1 } else if way > 0.0 { 2 } else { 0 };
         let which = part(-border.y) * 3 + part(border.x); // row by row, without the middle
@@ -322,11 +322,14 @@ fn view(ui: &egui::Ui, rect: Rect, response: &egui::Response, app: &mut NativeAp
         app.camera_pan += Vec2::new(-cos * x - sin * y, -sin * x + cos * y);
         app.camera_pan = map.kept(app.camera_pan, bounds);
     }
-    if space && app.center_camera_while_space && !ui.ctx().wants_keyboard_input() {
+    let follow = allowed && space && app.center_camera_while_space;
+    if follow || (allowed && crate::engine_keys::went_down(ui, "CameraCenter")) {
         if let Some(tag) = hero(app, engine) {
             to_unit(app, rig, engine, map, tag);
-            rig.held |= rig.follow.is_none();
-            rig.follow = Some(tag);
+            if follow {
+                rig.held = !rig.lock && app.camera != CameraMode::Hero;
+                rig.follow = Some(tag);
+            }
         }
     } else if std::mem::take(&mut rig.held) {
         app.camera_pan = Vec2::from(shown.at) - map.center;
@@ -468,5 +471,15 @@ fn to_unit(app: &mut NativeApp, rig: &mut Rig, engine: &Engine, map: &Map, tag: 
     rig.placed = true;
     if app.camera == CameraMode::Hero {
         rig.follow = Some(tag);
+    }
+}
+
+pub fn restore_game(app: &mut NativeApp) {
+    app.set_camera_mode(CameraMode::Game);
+    if let Some(engine) = &mut app.engine {
+        engine.rig.mode = None;
+        engine.rig.lock = false;
+        engine.look_at = None;
+        engine.focus = None;
     }
 }
