@@ -4,6 +4,10 @@
 
 [Developer guide in Russian](dev/README.md) · [Tests and diagnostics](dev/testing.md)
 
+## Windows audio in Alpha 7.1
+
+The Windows client uses the existing `windows` crate with the `Win32_Media_Audio`, `Win32_System_Com` and `Win32_System_Threading` features. No extra audio runtime is bundled. Rebuild the engine library before linking the client because the two now share the `sound::set_output` callback. See the [device test](dev/testing.md#диагностика-звука-на-windows).
+
 ## Requirements
 
 Use a short checkout path on Windows, Rust stable x64 MSVC (1.88 or later), Python 3.11, Git, Visual Studio 2022 Build Tools with Desktop C++ and Windows SDK 10. The batch script assumes the default Build Tools location. Install NSIS 3 with makensis on PATH for the optional installer.

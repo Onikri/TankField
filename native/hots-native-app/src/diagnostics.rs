@@ -23,7 +23,7 @@ pub fn start() {
     let _ = fs::create_dir_all(file(LIVE).parent().unwrap());
     let _ = fs::rename(file(LIVE), file(OLD));
     event(&format!(
-        "Tank Field Alpha 7 | UTC unix={} | {} {}",
+        "Tank Field Alpha 7.1 | UTC unix={} | {} {}",
         now(),
         std::env::consts::OS,
         std::env::consts::ARCH

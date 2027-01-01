@@ -1,8 +1,20 @@
 # Tank Field • Alpha guide
 
-[Windows x64 downloads](https://github.com/Onikri/TankField/releases/tag/v0.1.0-alpha.7) · [Русский](RU.md)
+[Windows x64 downloads](https://github.com/Onikri/TankField/releases/tag/v0.1.0-alpha.7.1) · [Русский](RU.md)
 
 Upgrades reuse the existing folder. Uninstall the previous copy first to relocate it. Your profile is preserved. If annotations disappear, click **2D** at the bottom of the drawing toolbar.
+
+## Controls and camera
+
+Take control of a hero in the sandbox. In the regular game view, **S** stops movement and **H** holds position. Both interrupt a held right-click move. Release and press the mouse button again to resume. **Tab** toggles the scoreboard. Tap **Space** to center the camera. Hold it to follow the hero if that option is enabled.
+
+Press **F11** for full screen. Click the video camera at the top right or choose **Esc → Вернуть игровую камеру** to restore the game view. This is useful in first-person and third-person modes, where S moves backward and Space jumps.
+
+To rebind a key, open **Esc → Управление: клавиши и наборы** in full screen. Select a profile and click either binding slot, then press the key. Right-click a slot to clear it. Esc cancels capture. Reusing a key can remove it from another action in the same control mode. Assigning the same primary key again preserves the secondary binding.
+
+## Audio
+
+Open **Esc → Громкость**. Check both the master volume and the effects slider if spells are silent. The client uses Windows shared-mode WASAPI and falls back to WinMM if it cannot open WASAPI. If audio breaks up, include the output device, connection type, map and replay timestamp with your [error report](#error-report).
 
 ## Combat meter
 

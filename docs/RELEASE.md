@@ -1,30 +1,23 @@
-## Tank Field • Alpha 7
+## Tank Field • Alpha 7.1
 
-**Громкость.** Ползунки в настройках звука теперь действуют. В Alpha 6 музыка и остальные звуки были слышны даже на нуле, работал только общий выключатель. Каждый ползунок меняет свой вид звука, общий на нуле даёт полную тишину.
+[Скачать установщик](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.7.1/TankField-Setup.exe) · [Portable EXE](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.7.1/TankField.exe)
 
-**Тренировки.** Исправлена ошибка, из-за которой с Alpha 4 упражнения не видели урона способностей и засчитывали только оглушения и захваты. Упражнения на точность теперь можно пройти.
+Спасибо всем, кто прислал примеры проблем с управлением и звуком. В этом обновлении я исправил несколько вещей, которые мешали тренироваться.
 
-* Хандзо натягивает лук. В упражнении «Путь» он сближается и начинает выстрел в пределах 12 клеток.
-* Противники проверяют дальность перед применением способностей и лечат себя при потере здоровья.
-* «Размен один на один»: у соперника честные перезарядки.
-* «Сними врага с керри»: Иллидан прыгает на керри и бьёт способностями. «Кайт ближнего бойца»: Мясник замедляет ударом.
+* **S и H** останавливают героя даже при зажатой правой кнопке мыши. Повторное назначение основной клавиши сохраняет запасную.
+* **Пробел и Tab** больше не активируют случайные кнопки интерфейса при переключении таблицы. Короткое нажатие пробела возвращает камеру к герою.
+* **Полный экран.** Чтобы вернуть игровой ракурс, нажмите на видеокамеру справа вверху или выберите «Вернуть игровую камеру» в меню Esc.
+* **Звук.** Я убрал лишнее ожидание в 200 мс и перевёл вывод на WASAPI, чтобы уменьшить задержку и прерывания. Если звук по-прежнему дрожит, напишите, на каком устройстве и в какой момент это происходит.
 
-**F9, урон и лечение.**
+Закройте клиент перед обновлением. Установщик сохраняет настройки. Если пользуетесь переносимой версией, замените TankField.exe.
 
-* Щелчок по умению раскрывает его цели: сколько урона пришло каждой и почему он разный (броня, усиления, щиты).
-* Фильтр оставляет только героев, воинов или постройки.
+### English
 
-**Volume, training and F9.** Volume sliders work again and zero means silence. Since Alpha 4 the drills did not count ability damage; now they do. Training enemies cast only when in range and Hanzo draws his bow first. In the F9 window click an ability to see damage per target and why it differs: armor, buffs, shields.
+Thanks for reporting the input and audio problems. Stop and Hold now interrupt held right-click movement. Reassigning the primary key preserves your second binding. Switching the scoreboard with Tab and pressing Space no longer triggers stray button clicks. Tap Space to center on your hero. In full screen, use the video camera icon or the Esc menu to restore the game view.
 
-**Отчёт об ошибках в один файл.** Откройте настройки через Ctrl+, и нажмите «Сохранить отчёт об ошибках». Отправьте разработчику файл TankField-report.txt. После вылета откройте клиент повторно и сразу сохраните отчёт. Автоматической отправки нет.
+Audio now uses shared-mode WASAPI with a WinMM fallback. I removed the extra 200 ms prebuffer to reduce delay and dropouts. If you still hear gaps, please include your audio device and the replay timestamp in your report.
 
-**Error reporting.** Open Settings with Ctrl+, and select «Сохранить отчёт об ошибках». Share TankField-report.txt manually.
-
-Мастер установки позволяет выбрать папку, ярлыки, памятку и тему. При обновлении используется прежняя папка. Добавлен резервный режим рисования. Если разметку не видно, нажмите **2D** внизу панели рисования.
-
-[Все возможности клиента](https://github.com/Onikri/TankField/blob/main/docs/FEATURES.md)
-
-Choose the install folder, shortcuts, local guide and initial theme. Updates reuse the previous folder. If annotations are invisible, select **2D** on the drawing toolbar.
+Close the client before updating. Run the installer or replace the portable executable. Your settings are preserved.
 
 Для Windows x64 с установленной Heroes of the Storm. Выберите **TankField-Setup.exe** для установки или **TankField.exe** для запуска без установки. В архиве **TankField-Community.zip** есть установщик и письмо сообществу. Сборка без цифровой подписи. Сетевые функции пока экспериментальные.
 
