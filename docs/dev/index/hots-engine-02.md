@@ -2,6 +2,45 @@
 
 [Все разделы](README.md)
 
+## [engine/hots-engine/src/play/surface.rs](../../../engine/hots-engine/src/play/surface.rs)
+
+What the engine draws into when it runs inside the client: textures of the client&#x27;s own Direct3D 12 device, opened by the engine&#x27;s
+
+Типы и модули <code>look, camera, person, eyes, Slot, Ring, Picture, Shared, Meeting, Surface, Ask, Mine</code>
+
+- [L69](../../../engine/hots-engine/src/play/surface.rs#L69) <code>pub fn Ring::take(&amp;self, than: u64, catch_up: bool) -&gt; Option&lt;Picture&gt;</code> The next picture after &#96;than&#96;, held until &#96;give&#96;: the newest one, or the one before it when that was not seen yet. The engine&#x27;s pictures come at uneven times (a loop of the match is between some of them), and with the newest alone a client that paints as often as the engine lost every fifth (25.12: 57 made a second, 44 shown). &#96; · Вызовы и конструкции <code>load, position, ready, then, find, flatten</code>
+- [L83](../../../engine/hots-engine/src/play/surface.rs#L83) <code>pub fn Ring::told(&amp;self, slot: usize) -&gt; super::ar::Told</code> Вызовы и конструкции <code>lock, unwrap_or_else, into_inner</code>
+- [L84](../../../engine/hots-engine/src/play/surface.rs#L84) <code>pub fn Ring::give(&amp;self, slot: usize)</code> Вызовы и конструкции <code>fetch_sub</code>
+- [L86](../../../engine/hots-engine/src/play/surface.rs#L86) <code>pub fn Ring::is_ready(&amp;self, number: u64) -&gt; bool</code> The video card has finished this picture. · Вызовы и конструкции <code>ready</code>
+- [L87](../../../engine/hots-engine/src/play/surface.rs#L87) <code>fn Ring::ready(&amp;self) -&gt; u64</code>
+- [L90](../../../engine/hots-engine/src/play/surface.rs#L90) <code>fn Ring::drop(&amp;mut self)</code> Вызовы и конструкции <code>release</code>
+- [L113](../../../engine/hots-engine/src/play/surface.rs#L113) <code>pub fn Meeting::taken(&amp;mut self, picture: &amp;Picture, shared: &amp;Shared) -&gt; f32</code> How long the picture lay about finished, in ms. · Вызовы и конструкции <code>load, now, saturating_sub</code>
+- [L119](../../../engine/hots-engine/src/play/surface.rs#L119) <code>pub fn Meeting::stays_behind(&amp;self) -&gt; bool</code> One behind for a tenth of a second: that is no unevenness any more, one picture is passed over.
+- [L123](../../../engine/hots-engine/src/play/surface.rs#L123) <code>pub fn Shared::ring(&amp;self) -&gt; Option&lt;Arc&lt;Ring&gt;&gt;</code> Вызовы и конструкции <code>ring_of</code>
+- [L125](../../../engine/hots-engine/src/play/surface.rs#L125) <code>pub fn Shared::ring_of(&amp;self, k: usize) -&gt; Option&lt;Arc&lt;Ring&gt;&gt;</code> 0: the main camera&#x27;s, k: that of the k-th one beside it; there are none of its pictures before it was asked for, nor after. · Вызовы и конструкции <code>lock, unwrap_or_else, into_inner</code>
+- [L126](../../../engine/hots-engine/src/play/surface.rs#L126) <code>fn Shared::is(&amp;self, k: usize, ring: Option&lt;Arc&lt;Ring&gt;&gt;)</code> Вызовы и конструкции <code>lock, unwrap_or_else, into_inner</code>
+- [L127](../../../engine/hots-engine/src/play/surface.rs#L127) <code>pub fn Shared::error(&amp;self) -&gt; Option&lt;String&gt;</code> Вызовы и конструкции <code>lock, unwrap_or_else, into_inner</code>
+- [L134](../../../engine/hots-engine/src/play/surface.rs#L134) <code>pub unsafe fn Surface::new(device: u64, wake: Box&lt;dyn Fn() + Send + Sync&gt;) -&gt; (Self, Arc&lt;Shared&gt;)</code> &#96;device&#96;: the client&#x27;s ID3D12Device; it is held as long as the surface lives. &#96;wake&#96;: called when the video card has finished a picture: a client that began to paint before that would have to paint once more, and a client held to a beat has no other paint before the next one. · Вызовы и конструкции <code>let, CreateEventW, WaitForSingleObject, ring, store, now</code>
+- [L149](../../../engine/hots-engine/src/play/surface.rs#L149) <code>fn Surface::drop(&amp;mut self)</code> Вызовы и конструкции <code>release</code>
+- [L150](../../../engine/hots-engine/src/play/surface.rs#L150) <code>pub fn now() -&gt; u64</code> Вызовы и конструкции <code>get_or_init, elapsed, as_nanos</code>
+- [L157](../../../engine/hots-engine/src/play/surface.rs#L157) <code>pub fn worked(on: usize, began: u64)</code> Вызовы и конструкции <code>fetch_add, now</code>
+- [L162](../../../engine/hots-engine/src/play/surface.rs#L162) <code>unsafe fn method&lt;F: Copy&gt;(object: u64, k: u64) -&gt; F</code> Вызовы и конструкции <code>transmute_copy, r64</code>
+- [L163](../../../engine/hots-engine/src/play/surface.rs#L163) <code>unsafe fn release(object: u64)</code>
+- [L165](../../../engine/hots-engine/src/play/surface.rs#L165) <code>const fn id(u: u128) -&gt; [u64; 2]</code> An interface&#x27;s id as it lies in memory. · Вызовы и конструкции <code>swap_bytes</code>
+- [L176](../../../engine/hots-engine/src/play/surface.rs#L176) <code>unsafe fn interface(object: u64, id: &amp;[u64; 2]) -&gt; Result&lt;u64, i32&gt;</code>
+- [L182](../../../engine/hots-engine/src/play/surface.rs#L182) <code>pub unsafe fn adapter(surface: &amp;Surface) -&gt; Result&lt;u64, String&gt;</code> The adapter (IDXGIAdapter) of the client&#x27;s device: the engine&#x27;s device has to be on the same one. · Вызовы и конструкции <code>CreateDXGIFactory1, release</code>
+- [L197](../../../engine/hots-engine/src/play/surface.rs#L197) <code>fn Mine::drop(&amp;mut self)</code> Вызовы и конструкции <code>chain, release</code>
+- [L200](../../../engine/hots-engine/src/play/surface.rs#L200) <code>unsafe fn mine() -&gt; Option&lt;&amp;&#x27;static Mine&gt;</code>
+- [L202](../../../engine/hots-engine/src/play/surface.rs#L202) <code>unsafe fn only(count: usize)</code> So many cameras beside the main one: the textures of the others go. · Вызовы и конструкции <code>take, is_some</code>
+- [L209](../../../engine/hots-engine/src/play/surface.rs#L209) <code>pub unsafe fn picture(surface: &amp;Surface, device: u64, context: u64, buffer: u64, minimap: Option&lt;(u64, [u32; 4])&gt;, at: u32, ar: super::ar::Told)</code> The picture is finished: &#96;buffer&#96; (ID3D11Texture2D) holds it, &#96;minimap&#96; the texture with the minimap&#x27;s own picture and its place there (left, top, right, bottom). Hands both to the client. · Вызовы и конструкции <code>now, error, is_some, hand_over, lock, unwrap_or_else</code>
+- [L236](../../../engine/hots-engine/src/play/surface.rs#L236) <code>unsafe fn keeps_pace()</code> Вызовы и конструкции <code>mine, store, saturating_sub, ready, is_none, var_os</code>
+- [L257](../../../engine/hots-engine/src/play/surface.rs#L257) <code>pub unsafe fn resized((w, h): (u32, u32))</code> The picture gets another size, as the client itself does it when its window has (0x13769c0, message 5): the size it keeps, what the device is to be like (0x26a450), the device set to that (0xc9dce0), the interface laid out anew. Called after Present, when nothing of the picture is under way. · Вызовы и конструкции <code>r64, img, w32, call, Rva, as_mut_ptr</code>
+- [L268](../../../engine/hots-engine/src/play/surface.rs#L268) <code>unsafe fn hand_over(surface: &amp;Surface, device: u64, context: u64, buffer: u64, minimap: Option&lt;(u64, [u32; 4])&gt;, at: u32, ar: super::ar::Told) -&gt; Result&lt;(), String&gt;</code> Вызовы и конструкции <code>as_mut_ptr, filter, is_main, map_or, min, saturating_sub</code>
+- [L328](../../../engine/hots-engine/src/play/surface.rs#L328) <code>unsafe fn ring(device12: u64, device: u64, context: u64, size: (u32, u32), minimap: (u32, u32), source: u32, slots: usize) -&gt; Result&lt;Mine, String&gt;</code> Вызовы и конструкции <code>from_fn, interface, map_err, why, let, get_mut</code>
+- [L355](../../../engine/hots-engine/src/play/surface.rs#L355) <code>pub unsafe fn marks(surface: &amp;Surface, device: u64, context: u64) -&gt; Result&lt;[u64; 3], String&gt;</code> For gpu.rs: a fence of the client&#x27;s device, as that one and as the engine&#x27;s see it, and the context that can set it. · Вызовы и конструкции <code>let, handle, interface, map_err, CloseHandle, release</code>
+- [L366](../../../engine/hots-engine/src/play/surface.rs#L366) <code>unsafe fn handle(device12: u64, object: u64) -&gt; Result&lt;u64, String&gt;</code>
+- [L372](../../../engine/hots-engine/src/play/surface.rs#L372) <code>unsafe fn both(device12: u64, device1: u64, (w, h): (u32, u32), format: u32) -&gt; Result&lt;(u64, u64), String&gt;</code> One texture as both devices see it. · Вызовы и конструкции <code>repr, let, as_ptr, handle, inspect_err, release</code>
+
 ## [engine/hots-engine/src/play/system.rs](../../../engine/hots-engine/src/play/system.rs)
 
 What the engine asks of the system, answered by name (STATE.tsv says which address had which name): memory, locks,
@@ -48,11 +87,11 @@ What the engine asks of the system, answered by name (STATE.tsv says which addre
 - [L455](../../../engine/hots-engine/src/play/system.rs#L455) <code>pub fn advance(ms: u32)</code> The clocks move on by so many milliseconds. · Вызовы и конструкции <code>machine, wrapping_add</code>
 - [L459](../../../engine/hots-engine/src/play/system.rs#L459) <code>unsafe fn device(a: u64, args: &amp;[u64; 16]) -&gt; Option&lt;u64&gt;</code> Small functions the former host put in the place of the graphics device&#x27;s: they answer with a fixed number, some hand out an object that does nothing. · Вызовы и конструкции <code>from_le_bytes, try_into, w64</code>
 - [L469](../../../engine/hots-engine/src/play/system.rs#L469) <code>unsafe fn mapped(a: u64) -&gt; bool</code> Вызовы и конструкции <code>VirtualQuery, as_mut_ptr</code>
-- [L473](../../../engine/hots-engine/src/play/system.rs#L473) <code>pub unsafe fn call(a: u64, args: &amp;[u64; 16]) -&gt; u64</code> Вызовы и конструкции <code>machine, let, note, min, rev, take</code>
-- [L506](../../../engine/hots-engine/src/play/system.rs#L506) <code>pub fn answered(name: &amp;str) -&gt; bool</code> Is there an answer for this name? · Вызовы и конструкции <code>answer, is_some, contains</code>
-- [L507](../../../engine/hots-engine/src/play/system.rs#L507) <code>pub fn note(m: &amp;mut Machine, what: &amp;str)</code> Вызовы и конструкции <code>insert, to_string</code>
-- [L509](../../../engine/hots-engine/src/play/system.rs#L509) <code>pub fn asked() -&gt; HashMap&lt;String, u64&gt;</code> How often each function of the system was asked so far. · Вызовы и конструкции <code>machine, entry, or_default</code>
-- [L511](../../../engine/hots-engine/src/play/system.rs#L511) <code>pub fn report()</code> How often each function of the system was asked. · Вызовы и конструкции <code>machine, filter, sort_by_key, Reverse, var_os, is_some</code>
+- [L473](../../../engine/hots-engine/src/play/system.rs#L473) <code>pub unsafe fn call(a: u64, args: &amp;[u64; 16]) -&gt; u64</code> Вызовы и конструкции <code>breath, machine, let, note, min, rev</code>
+- [L507](../../../engine/hots-engine/src/play/system.rs#L507) <code>pub fn answered(name: &amp;str) -&gt; bool</code> Is there an answer for this name? · Вызовы и конструкции <code>answer, is_some, contains</code>
+- [L508](../../../engine/hots-engine/src/play/system.rs#L508) <code>pub fn note(m: &amp;mut Machine, what: &amp;str)</code> Вызовы и конструкции <code>insert, to_string</code>
+- [L510](../../../engine/hots-engine/src/play/system.rs#L510) <code>pub fn asked() -&gt; HashMap&lt;String, u64&gt;</code> How often each function of the system was asked so far. · Вызовы и конструкции <code>machine, entry, or_default</code>
+- [L512](../../../engine/hots-engine/src/play/system.rs#L512) <code>pub fn report()</code> How often each function of the system was asked. · Вызовы и конструкции <code>machine, filter, sort_by_key, Reverse, var_os, is_some</code>
 
 ## [engine/hots-engine/src/play/tactics.rs](../../../engine/hots-engine/src/play/tactics.rs)
 

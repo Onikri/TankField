@@ -625,17 +625,21 @@ pub unsafe fn frame(ms: u64) {
     if super::LOOP >= FROM_TEXTS && !std::mem::replace(&mut TEXTS, true) { // PLAY_TEXTS=PLAYER,BUTTON,...: their tooltips
         if let Ok(all) = std::env::var("PLAY_TEXTS") { let mut all = all.split(','); let player = all.next().and_then(|p| p.parse().ok()).unwrap_or(16); for button in all { println!("TEXT {player} {button}: {:?}", super::tactics::quietly(|| super::surface::look::tooltip(button, player))) } }
     }
+    super::kernel::real_ones_go_on();
     super::call(Target::Rva(MODULES_GO_ON), &[r64(img(APP)), ms]);
     // The loader gets its turn where the main thread waits, and between two pictures that is nowhere: what nobody waits for (the portrait
     // of a hero who was not there when the match began) would never come.
     if super::kernel::ON && r32(img(LOADS)) != 0 { super::kernel::give_way() }
+    super::kernel::real_ones_go_on();
     super::call(Target::Rva(LOADED_ARE_FINISHED), &[FINISHING_TIME]);
+    super::kernel::real_ones_go_on();
     super::call(Target::Rva(INTERFACE_GOES_ON), &[ms]);
     panels();
     if SHOTS.first().is_some_and(|s| super::LOOP >= *s) { list_of_the_panels() }
     let captured = RENDERDOC != 0 && SHOTS.first().is_some_and(|s| super::LOOP >= *s);
     if captured { (std::mem::transmute::<u64, extern "C" fn(u64, u64)>(r64(RENDERDOC + 8 * 19)))(0, 0) }
     if !super::surface::eyes::is_main() { OF_THE_WORLD = frames("GameUI/WorldPanel") }
+    super::kernel::real_ones_go_on();
     super::call(Target::Rva(DRAW), &[ms, ms, 1]);
     if captured && (std::mem::transmute::<u64, extern "C" fn(u64, u64) -> u32>(r64(RENDERDOC + 8 * 21)))(0, 0) != 1 { println!("RenderDoc has not kept the picture") }
 }

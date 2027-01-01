@@ -2,8 +2,6 @@
 mod embedded_assets;
 mod places;
 mod diagnostics;
-mod actor_bracket;
-mod actor_machine;
 mod automation;
 #[cfg(all(windows, feature = "engine"))]
 mod engine_view;
@@ -64,15 +62,10 @@ mod engine_keys;
 #[cfg(windows)]
 mod numpad;
 mod engine_sound;
-mod facing;
 mod game_ui_catalog;
 mod hero_catalog;
-mod scene;
 mod replay_passport;
 mod replay_session;
-mod show;
-mod sim_host;
-mod validators;
 mod theme;
 mod ui;
 mod runtime_ui_assets;
@@ -177,10 +170,6 @@ fn write_runtime_log(message: &str) {
         || message.starts_with("[FRAME]")
         || message.starts_with("shutdown:")
         || message.starts_with("[ENGINE]")
-        || message.starts_with("scene: map routing")
-        || message.starts_with("scene: load timing")
-        || message.starts_with("scene: install completed")
-        || message.starts_with("scene: install failed")
         || message.starts_with("[GAMEPLAY] ability_")
         || message.starts_with("[GAMEPLAY] effect_")
         || message.starts_with("[GAMEPLAY] missile_")
@@ -467,6 +456,7 @@ fn save_control_preferences(hold_right_mouse_move: bool, center_camera_while_spa
 
 #[cfg(not(target_os = "android"))]
 fn requested_render_backend() -> RenderBackendPreference {
+    if engine_ui::IS_BUILT_IN { return RenderBackendPreference::Dx12 }
     std::env::args()
         .find_map(|argument| {
             argument
@@ -621,120 +611,6 @@ fn main() -> eframe::Result {
         println!("runtime_state={}", portable_state_root().display());
         println!("casc_cache={}", casc_cache_root().display());
         println!("hots_assets=installed_game_casc");
-        return Ok(());
-    }
-    if std::env::args().any(|argument| argument == "--audit-all-heroes") {
-        match scene::audit_all_hero_gameplay() {
-            Ok(path) => println!("All-hero gameplay audit: {}", path.display()),
-            Err(error) => {
-                eprintln!("All-hero gameplay audit failed: {error}");
-                std::process::exit(2);
-            }
-        }
-        return Ok(());
-    }
-    if std::env::args().any(|argument| argument == "--audit-unsupported-gameplay") {
-        match scene::audit_unsupported_gameplay() {
-            Ok(path) => println!("Unsupported gameplay audit: {}", path.display()),
-            Err(error) => {
-                eprintln!("Unsupported gameplay audit failed: {error}");
-                std::process::exit(2);
-            }
-        }
-        return Ok(());
-    }
-    if let Some(map_slug) = std::env::args().find_map(|argument| {
-        argument
-            .strip_prefix("--audit-map-pathing=")
-            .map(ToOwned::to_owned)
-    }) {
-        match scene::audit_map_pathing(&map_slug) {
-            Ok(path) => println!("Map pathing audit: {}", path.display()),
-            Err(error) => {
-                eprintln!("Map pathing audit failed: {error}");
-                std::process::exit(2);
-            }
-        }
-        return Ok(());
-    }
-    if let Some(ability_id) = std::env::args().find_map(|argument| {
-        argument
-            .strip_prefix("--audit-ability-targeting=")
-            .map(ToOwned::to_owned)
-    }) {
-        match scene::audit_ability_targeting(&ability_id) {
-            Ok(path) => println!("Ability targeting audit: {}", path.display()),
-            Err(error) => {
-                eprintln!("Ability targeting audit failed: {error}");
-                std::process::exit(2);
-            }
-        }
-        return Ok(());
-    }
-    if let Some(ability_id) = std::env::args().find_map(|argument| {
-        argument
-            .strip_prefix("--dump-ability=")
-            .map(ToOwned::to_owned)
-    }) {
-        match scene::dump_effective_gameplay_record(&format!("ability:{ability_id}")) {
-            Ok(path) => println!("Ability gameplay record: {}", path.display()),
-            Err(error) => {
-                eprintln!("Ability gameplay record dump failed: {error}");
-                std::process::exit(2);
-            }
-        }
-        return Ok(());
-    }
-    if let Some(specification) = std::env::args().find_map(|argument| {
-        argument
-            .strip_prefix("--dump-effective-record=")
-            .map(ToOwned::to_owned)
-    }) {
-        match scene::dump_effective_gameplay_record(&specification) {
-            Ok(path) => println!("Effective gameplay record: {}", path.display()),
-            Err(error) => {
-                eprintln!("Effective gameplay record dump failed: {error}");
-                std::process::exit(2);
-            }
-        }
-        return Ok(());
-    }
-    if let Some(effect_id) = std::env::args().find_map(|argument| {
-        argument
-            .strip_prefix("--dump-effect-graph=")
-            .map(ToOwned::to_owned)
-    }) {
-        match scene::dump_effect_gameplay_graph(&effect_id) {
-            Ok(path) => println!("Effect gameplay graph: {}", path.display()),
-            Err(error) => {
-                eprintln!("Effect gameplay graph dump failed: {error}");
-                std::process::exit(2);
-            }
-        }
-        return Ok(());
-    }
-    if let Some(actor_id) = std::env::args().find_map(|argument| {
-        argument
-            .strip_prefix("--dump-actor-script=")
-            .map(ToOwned::to_owned)
-    }) {
-        match actor_machine::dump_actor_script(&actor_id) {
-            Ok(text) => println!("{text}"),
-            Err(error) => {
-                eprintln!("Actor script dump failed: {error}");
-                std::process::exit(2);
-            }
-        }
-        return Ok(());
-    }
-    if std::env::args().any(|argument| argument == "--audit-actor-scripts") {
-        match actor_machine::audit_actor_scripts() {
-            Ok(path) => println!("Actor script coverage: {}", path.display()),
-            Err(error) => {
-                eprintln!("Actor script audit failed: {error}");
-                std::process::exit(2);
-            }
-        }
         return Ok(());
     }
     if std::env::args().any(|argument| argument == "--probe-streaming") {
@@ -1420,7 +1296,6 @@ struct NativeApp {
     frame_counter: u64,
     fps_window_started: Instant,
     /// Start of the previous UI frame painted while a map was loading.
-    loading_frame_started: Option<Instant>,
     fps_window_frames: u32,
     measured_fps: f32,
     left_panel_open: bool,
@@ -1434,7 +1309,6 @@ struct NativeApp {
     camera_zoom: f32,
     performance_preset: PerformancePreset,
     render_backend_preference: RenderBackendPreference,
-    applied_backend_preference: RenderBackendPreference,
     active_render_backend: String,
     show_fps: bool,
     render_shadows: bool,
@@ -1442,57 +1316,27 @@ struct NativeApp {
     hold_right_mouse_move: bool,
     center_camera_while_space: bool,
     hold_move_pathing_cell: Option<[i32; 2]>,
-    timeline_seconds: f32,
-    timeline_duration: f32,
-    playback_speed: f32,
-    playing: bool,
     undo_depth: usize,
     redo_depth: usize,
-    show_grid: bool,
-    show_vision: bool,
     show_game_fog: bool,
     fog_team: u8,
-    show_ranges: bool,
-    show_structures: bool,
-    show_bushes: bool,
-    show_camps: bool,
-    show_waves: bool,
-    show_tributes: bool,
     blue_vision: bool,
     red_vision: bool,
-    blue_roster: [usize; 5],
-    red_roster: [usize; 5],
     selected_unit: Option<(bool, usize)>,
-    scene: Option<scene::SceneRenderer>,
-    scene_error: Option<String>,
-    scene_loader: scene::SceneLoader,
-    scene_load_status: Option<scene::SceneLoadStatus>,
-    scene_requested_map: Option<usize>,
-    hero_swap_slot: Option<(bool, usize)>,
     render_state: Option<eframe::egui_wgpu::RenderState>,
     hero_portraits: Vec<Option<egui::TextureHandle>>,
     portraits_are_there: bool,
     runtime_ui_assets: runtime_ui_assets::RuntimeUiAssets,
-    pending_ability: Option<PendingAbility>,
-    armed_pointer_ability: Option<ArmedPointerAbility>,
-    talent_panel_open: bool,
-    selected_talents: HashMap<u32, HashMap<u8, String>>,
-    hero_levels: [u8; 10],
     plan_marks: Vec<PlanMark>,
     redo_marks: Vec<PlanMark>,
     draft_mark: Option<PlanMark>,
-    mobile_settings_open: bool,
-    asset_capture_active: bool,
-    asset_capture_last_map: Option<usize>,
     replays: Option<replay_session::ReplayList>,
     replay_list_open: bool,
-    replay: Option<replay_session::ReplaySession>,
+    pending_replay: Option<PathBuf>,
     /// The game's own engine, once it was asked for; it stays till the client ends.
     engine: Option<engine_view::Engine>,
     /// Another run of the client goes on in the place of this one.
     leaves: bool,
-    /// Its picture is wanted in place of the client's own scene.
-    engine_shown: bool,
     /// ... and alone on the whole screen.
     alone: engine_play::Alone,
     #[cfg(all(windows, feature = "engine"))]
@@ -1508,27 +1352,6 @@ struct NativeApp {
     engine_error: Option<String>,
     /// File-driven self-test harness (`TANK_FIELD_AUTOMATION=<dir>`).
     automation: Option<automation::Automation>,
-}
-
-#[derive(Clone)]
-struct PendingAbility {
-    unit_id: u32,
-    definition: hots_import::gameplay_catalog::HeroAbilityGameplayDefinition,
-    /// A command-card alternative exposed while this authored hotkey remains
-    /// held.  Releasing the key confirms the retail charge/release command.
-    release_key: Option<egui::Key>,
-    /// The command-card alternative was entered by holding the primary mouse
-    /// button on its ability button. Releasing that same authored input edge
-    /// confirms the currently visible release command at the live map point.
-    release_pointer: bool,
-}
-
-#[derive(Clone)]
-struct ArmedPointerAbility {
-    unit_id: u32,
-    slot: String,
-    button_id: String,
-    initial_ability_id: String,
 }
 
 impl NativeApp {
@@ -1574,26 +1397,6 @@ impl NativeApp {
                     .contains(eframe::egui_wgpu::wgpu::Features::TEXTURE_COMPRESSION_BC),
             ));
         }
-        // Do not build the initial GPU scene inside eframe's app
-        // creation callback. If a newly-authored WGSL pipeline is invalid,
-        // wgpu can panic before Windows ever presents the first frame. 4.2.3
-        // deliberately presents one UI frame first, then installs the scene
-        // behind a panic boundary so renderer errors are visible instead of
-        // looking like "the program did not open".
-        // 4.23.30 terrain branch starts on Braxis so the authored frame-cut
-        // path can be validated directly and avoids loading the much heavier
-        // Cursed Hollow scene before the user can switch maps.
-        const INITIAL_MAP: usize = 1;
-        let asset_capture_active =
-            cfg!(windows) && std::env::var_os("TANK_FIELD_CAPTURE_ASSET_PATHS").is_some();
-        let initial_map = std::env::var("TANK_FIELD_INITIAL_MAP")
-            .ok()
-            .and_then(|value| value.parse::<usize>().ok())
-            .filter(|index| *index <= 12)
-            .unwrap_or(if asset_capture_active { 0 } else { INITIAL_MAP });
-        let scene = None;
-        let scene_error = Some("Инициализация рендера Бойни на Браксисе…".to_owned());
-        write_runtime_log("startup: NativeApp constructed; scene init deferred");
         let graphics_preferences = load_graphics_preferences();
         let control_preferences = load_control_preferences();
         let applied_backend_preference = requested_render_backend();
@@ -1603,12 +1406,11 @@ impl NativeApp {
             _game: connect_game(),
             frame_counter: 0,
             fps_window_started: Instant::now(),
-            loading_frame_started: None,
             fps_window_frames: 0,
             measured_fps: 0.0,
             left_panel_open: true,
             right_panel_open: true,
-            selected_map: initial_map,
+            selected_map: 0,
             tool: Tool::Select,
             camera: CameraMode::Game,
             camera_yaw: HOTS_GAME_CAMERA_YAW_RADIANS,
@@ -1616,8 +1418,7 @@ impl NativeApp {
             camera_pan: egui::Vec2::ZERO,
             camera_zoom: 1.0,
             performance_preset: graphics_preferences.performance,
-            render_backend_preference: graphics_preferences.backend,
-            applied_backend_preference,
+            render_backend_preference: if engine_ui::IS_BUILT_IN { applied_backend_preference } else { graphics_preferences.backend },
             active_render_backend,
             show_fps: graphics_preferences.show_fps,
             render_shadows: graphics_preferences.shadows,
@@ -1625,67 +1426,25 @@ impl NativeApp {
             hold_right_mouse_move: control_preferences.hold_right_mouse_move,
             center_camera_while_space: control_preferences.center_camera_while_space,
             hold_move_pathing_cell: None,
-            timeline_seconds: 0.0,
-            timeline_duration: 1_320.0,
-            playback_speed: 1.0,
-            playing: false,
             undo_depth: 0,
             redo_depth: 0,
-            show_grid: true,
-            show_vision: false,
             show_game_fog: true,
             fog_team: hots_replay_core::TEAM_BLUE,
-            show_ranges: false,
-            show_structures: true,
-            show_bushes: true,
-            show_camps: true,
-            show_waves: true,
-            show_tributes: true,
             blue_vision: false,
             red_vision: false,
-            blue_roster: [
-                hero_catalog::index_by_id("Muradin"),
-                hero_catalog::index_by_id("Jaina"),
-                hero_catalog::index_by_id("Abathur"),
-                hero_catalog::index_by_id("Deathwing"),
-                hero_catalog::index_by_id("Hanzo"),
-            ],
-            red_roster: [
-                hero_catalog::index_by_id("Diablo"),
-                hero_catalog::index_by_id("LiLi"),
-                hero_catalog::index_by_id("Raynor"),
-                hero_catalog::index_by_id("Kaelthas"),
-                hero_catalog::index_by_id("Tyrande"),
-            ],
             selected_unit: None,
-            scene,
-            scene_error,
-            scene_loader: scene::SceneLoader::new(context.egui_ctx.clone()),
-            scene_load_status: None,
-            scene_requested_map: None,
-            hero_swap_slot: None,
             render_state,
             hero_portraits: ui::load_hero_portraits(&context.egui_ctx),
             portraits_are_there: false,
             runtime_ui_assets: runtime_ui_assets::RuntimeUiAssets::default(),
-            pending_ability: None,
-            armed_pointer_ability: None,
-            talent_panel_open: false,
-            selected_talents: HashMap::new(),
-            hero_levels: [1; 10],
             plan_marks: Vec::new(),
             redo_marks: Vec::new(),
             draft_mark: None,
-            mobile_settings_open: false,
-            asset_capture_active,
-            asset_capture_last_map: None,
             replays: None,
             replay_list_open: false,
-            replay: None,
+            pending_replay: None,
             engine: None,
             leaves: false,
-            // a program for others has nothing but the engine: it is made ready while the user still chooses what to open
-            engine_shown: places::STANDALONE || ["TANK_FIELD_ENGINE_TRIAL", "TANK_FIELD_ENGINE"].iter().any(|name| std::env::var_os(name).is_some()),
             engine_error: None,
             alone: Default::default(),
             #[cfg(all(windows, feature = "engine"))]
@@ -1698,15 +1457,11 @@ impl NativeApp {
             teams: Some(Box::new(teams::Teams::new())),
             automation: automation::Automation::from_env(),
         };
-        if let Some(playback) = sim_host::SimHostPlayback::from_env() {
-            app.workspace = Workspace::Replay;
-            app.replay = Some(replay_session::ReplaySession::recorded(playback));
-            app.show_replay();
-        } else if let Ok(path) = std::env::var("TANK_FIELD_REPLAY") {
+        if let Ok(path) = std::env::var("TANK_FIELD_REPLAY") {
             app.open_replay(&path);
         } else {
             #[cfg(all(windows, feature = "arena-start"))]
-            if !asset_capture_active && app.automation.is_none()
+            if app.automation.is_none()
                 && ["TANK_FIELD_OPEN", "TANK_FIELD_ENGINE_TRIAL", "TANK_FIELD_INITIAL_MAP"]
                     .iter().all(|key| std::env::var_os(key).is_none())
             {
@@ -1765,125 +1520,22 @@ impl NativeApp {
         self.camera_pitch = pitch;
     }
 
-    fn start_scene_load(&mut self) {
-        if self.scene_loader.is_loading() {
-            return;
-        }
-        let Some(render_state) = self.render_state.as_ref() else {
-            self.scene_error = Some("Графический адаптер недоступен".to_owned());
-            return;
-        };
-        // A roster edit keeps the current battleground visible and usable
-        // while the background worker resolves the replacement HeroMods. A
-        // real map change still releases the old map immediately.
-        if self
-            .scene
-            .as_ref()
-            .is_some_and(|scene| scene.loaded_map != self.selected_map || self.scene_requested_map.is_none())
-        {
-            if let Some(scene) = self.scene.take() {
-                scene.uninstall(render_state);
-            }
-        }
-        let map_index = self.selected_map;
-        let playback = self.replay.as_ref().and_then(|replay| replay.playback.clone());
-        let map_slug = playback
-            .as_ref()
-            .and_then(|playback| playback.map_slug.clone())
-            .unwrap_or_else(|| ui::map_slug(map_index).to_owned());
-        self.scene_error = None;
-        self.scene_requested_map = Some(map_index);
-        write_runtime_log(&format!(
-            "scene: background request map index={map_index} slug={map_slug}"
-        ));
-        if let Err(error) = self.scene_loader.request(
-            render_state,
-            map_index,
-            &map_slug,
-            self.blue_roster,
-            self.red_roster,
-            playback,
-        ) {
-            self.scene_error = Some(error);
-        }
-    }
-
     fn open_replay(&mut self, path: &str) {
-        self.close_replay();
-        self.workspace = Workspace::Replay;
         self.replay_list_open = false;
-        self.replay = Some(replay_session::ReplaySession::open(path));
-        self.show_replay();
-    }
-
-    fn close_replay(&mut self) {
-        self.playing = false;
-        if self.replay.take().is_some_and(|replay| replay.playback.is_some()) {
-            self.selected_map = self.selected_map.min(ui::map_count() - 1);
-            self.scene_requested_map = None;
-        }
-    }
-
-    /// Loads the scene of the opened replay: its map and its heroes. Nothing to show yet when the engine is still opening it.
-    fn show_replay(&mut self) {
-        let Some(playback) = self.replay.as_ref().and_then(|replay| replay.playback.clone()) else {
-            return;
-        };
-        self.selected_map = playback
-            .map_slug
-            .as_deref()
-            .and_then(ui::map_index_of)
-            .unwrap_or(if playback.map_slug.is_some() { ui::map_count() } else { self.selected_map });
-        if !playback.hero_types.is_empty() {
-            self.blue_roster = [0; 5];
-            self.red_roster = [0; 5];
-        }
-        for (unit_id, unit_type) in &playback.hero_types {
-            let index = hero_catalog::index_by_unit_type(unit_type);
-            if index == 0 {
-                write_runtime_log(&format!("[REPLAY] hero {unit_type} is not in the client's catalog"));
-            }
-            let slot = *unit_id as usize - 1;
-            if slot < 5 {
-                self.blue_roster[slot] = index;
-            } else {
-                self.red_roster[slot - 5] = index;
-            }
-        }
-        self.timeline_seconds = (playback.position() / replay_session::LOOPS_PER_SECOND) as f32;
-        self.playing = true;
-        self.show_game_fog = false; // a viewer sees both sides
-        self.scene_requested_map = None;
+        self.pending_replay = Some(PathBuf::from(path));
     }
 
     fn poll_replay(&mut self, context: &egui::Context) {
         if let Some(replays) = &mut self.replays {
             replays.poll();
-            // the engine starts while the user still looks for a match
-            let looks = self.workspace == Workspace::Replay && (self.replay_list_open || self.replay.is_none());
-            if looks && replays.has_new() && !self.replay.as_ref().is_some_and(|replay| replay.is_running()) {
-                replay_session::prepare();
-            }
             if replays.is_reading() {
                 context.request_repaint_after(std::time::Duration::from_millis(50));
             }
         }
-        let Some(replay) = &mut self.replay else {
-            return;
-        };
-        let first_frames = replay.poll();
-        if replay.is_running() {
-            context.request_repaint_after(std::time::Duration::from_millis(250));
-        }
-        self.timeline_duration = (f64::from(replay.loops) / replay_session::LOOPS_PER_SECOND).max(1.0) as f32;
-        if first_frames {
-            self.show_replay();
-        }
     }
 
-    /// The engine's picture stands in the place of the client's own scene, which is not needed then (nor its memory).
     fn engine_draws(&self) -> bool {
-        self.engine_shown && self.engine.is_some()
+        self.engine.is_some()
     }
 
     /// Starts the engine when its picture is wanted, and takes in what it says.
@@ -1909,7 +1561,7 @@ impl NativeApp {
         if self.leaves {
             context.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        if self.engine_shown && self.engine.is_none() && self.engine_error.is_none() {
+        if self.engine.is_none() && self.engine_error.is_none() {
             let started = match &self.render_state {
                 Some(state) => engine_view::Engine::start(state, context),
                 None => Err(engine_view::obstacle(None).unwrap_or_default()),
@@ -1928,49 +1580,9 @@ impl NativeApp {
         if let Some(engine) = &mut self.engine {
             engine.poll();
         }
-        if self.engine_draws() && !self.scene_loader.is_loading() {
-            if let (Some(scene), Some(state)) = (self.scene.take(), &self.render_state) {
-                scene.uninstall(state);
-                self.scene_requested_map = None;
-            }
-        }
-    }
-
-    fn poll_scene_loader(&mut self) {
-        self.scene_load_status = self.scene_loader.status();
-        let Some(loaded) = self.scene_loader.try_result() else {
-            return;
-        };
-        self.scene_load_status = None;
-        match loaded.result {
-            Ok(mut scene) if loaded.map_index == self.selected_map => {
-                write_runtime_log("scene: install completed successfully");
-                for (&unit_id, selected) in &self.selected_talents {
-                    scene.set_selected_talents(unit_id, selected.values().map(String::as_str));
-                }
-                if let Some(previous) = self.scene.take() {
-                    if let Some(render_state) = self.render_state.as_ref() {
-                        previous.unregister_texture(render_state);
-                    }
-                }
-                scene.start_live_gameplay();
-                self.scene = Some(scene);
-                self.scene_error = None;
-                self.hero_swap_slot = None;
-            }
-            Ok(scene) => {
-                write_runtime_log(&format!(
-                    "scene: dropping stale loaded map={} selected={}",
-                    loaded.map_index, self.selected_map
-                ));
-                if let Some(render_state) = self.render_state.as_ref() {
-                    scene.uninstall(render_state);
-                }
-            }
-            Err(error) => {
-                write_runtime_log(&format!("scene: background load failed: {error}"));
-                self.scene_error = Some(error);
-                self.hero_swap_slot = None;
+        if self.engine.is_some() {
+            if let Some(path) = self.pending_replay.take() {
+                engine_ui::open(self, &path);
             }
         }
     }
@@ -2008,31 +1620,6 @@ impl eframe::App for NativeApp {
     }
 
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
-        // While a map loads, the loader thread issues ~9k wgpu texture and
-        // buffer uploads. Every UI frame (egui upload + submit + present)
-        // contends with those calls inside wgpu/the driver; at 60 Hz the
-        // M3/DDS upload stage flipped between ~3 s and ~20 s depending on
-        // frame timing, with or without vsync. The progress screen is
-        // therefore painted at most every 50 ms (20 Hz), which measured a
-        // stable ~2.8 s. TANK_FIELD_LOADING_FRAME_MS overrides it for
-        // diagnostics.
-        if self.scene_loader.is_loading() {
-            let loading_frame = std::time::Duration::from_millis(
-                std::env::var("TANK_FIELD_LOADING_FRAME_MS")
-                    .ok()
-                    .and_then(|value| value.parse::<u64>().ok())
-                    .unwrap_or(50),
-            );
-            if let Some(previous) = self.loading_frame_started {
-                let elapsed = previous.elapsed();
-                if elapsed < loading_frame {
-                    std::thread::sleep(loading_frame - elapsed);
-                }
-            }
-            self.loading_frame_started = Some(Instant::now());
-        } else {
-            self.loading_frame_started = None;
-        }
         self.frame_counter = self.frame_counter.wrapping_add(1);
         if self.frame_counter == 1 {
             write_runtime_log(&format!("startup: the first frame after {:.2} s", BEGAN.get_or_init(Instant::now).elapsed().as_secs_f32()));
@@ -2044,7 +1631,6 @@ impl eframe::App for NativeApp {
             self.fps_window_started = Instant::now();
             self.fps_window_frames = 0;
         }
-        self.poll_scene_loader();
         self.poll_replay(context);
         self.poll_engine(context);
         self.fetch_portraits(context);
@@ -2052,74 +1638,6 @@ impl eframe::App for NativeApp {
         if let Some(mut automation) = self.automation.take() {
             automation.tick(self, context);
             self.automation = Some(automation);
-        }
-        if self.asset_capture_active
-            && !self.scene_loader.is_loading()
-            && (self.scene.is_some() || self.scene_error.is_some())
-            && self.scene_requested_map == Some(self.selected_map)
-            && self.asset_capture_last_map != Some(self.selected_map)
-        {
-            self.asset_capture_last_map = Some(self.selected_map);
-            if let Some(error) = self.scene_error.as_deref() {
-                write_runtime_log(&format!(
-                    "[ANDROID-ASSETS] capture map failed map={}/{} slug={} error={error}",
-                    self.selected_map + 1,
-                    ui::map_count(),
-                    ui::map_slug(self.selected_map)
-                ));
-            }
-            if self.selected_map + 1 < ui::map_count() {
-                self.selected_map += 1;
-                write_runtime_log(&format!(
-                    "[ANDROID-ASSETS] capture advancing map={}/{} slug={}",
-                    self.selected_map + 1,
-                    ui::map_count(),
-                    ui::map_slug(self.selected_map)
-                ));
-            } else {
-                self.asset_capture_active = false;
-                write_runtime_log("[ANDROID-ASSETS] capture all maps complete");
-                context.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
-        }
-        if self.frame_counter >= 2
-            && !self.scene_loader.is_loading()
-            && !self.engine_draws()
-            // the engine is on its way: its picture comes instead, and the memory is wanted for it
-            && !(self.engine_shown && self.engine.is_none() && self.engine_error.is_none())
-            && !(cfg!(feature = "arena-start") && self.engine_shown && self.engine_error.is_some())
-            && self.scene_requested_map != Some(self.selected_map)
-        {
-            self.start_scene_load();
-        }
-        // a replay waits for its scene, and at the end of what is computed for the engine
-        let computed = self.replay.as_ref().map(|replay| (f64::from(replay.computed()) / replay_session::LOOPS_PER_SECOND) as f32);
-        let waiting = computed.is_some_and(|computed| {
-            self.scene_loader.is_loading() || self.scene.is_none() || (self.timeline_seconds >= computed && computed < self.timeline_duration)
-        });
-        if self.playing && !waiting {
-            let delta = context.input(|input| input.stable_dt).min(0.1);
-            self.timeline_seconds =
-                (self.timeline_seconds + delta * self.playback_speed).min(self.timeline_duration);
-            if self.timeline_seconds >= self.timeline_duration {
-                self.playing = false;
-            } else {
-                context.request_repaint();
-            }
-        }
-        if let Some(playback) = self.replay.as_ref().and_then(|replay| replay.playback.as_ref()) {
-            self.timeline_seconds = self.timeline_seconds.min(computed.unwrap_or(0.0));
-            playback.set_position(f64::from(self.timeline_seconds) * replay_session::LOOPS_PER_SECOND);
-        }
-        if self.scene_loader.is_loading() {
-            context.request_repaint_after(std::time::Duration::from_millis(16));
-        }
-        if let Some(delay) = self
-            .scene
-            .as_ref()
-            .and_then(scene::SceneRenderer::advance_live_gameplay)
-        {
-            context.request_repaint_after(delay);
         }
         #[cfg(all(windows, feature = "engine"))]
         engine_lessons::scenarios_go_on(self);
@@ -2160,7 +1678,7 @@ impl eframe::App for NativeApp {
         }
         #[cfg(target_os = "android")]
         {
-            ui::android_workspace(context, self);
+            ui::workspace(context, self);
             ui::fps_overlay(context, self);
         }
     }

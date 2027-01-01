@@ -82,6 +82,30 @@ pub fn ability_name(id: &str) -> Option<&'static str> {
     button(id).or_else(face).map(|one| one.name.as_str())
 }
 
+/// The button of the game an effect belongs to, by the game's own data (tools/effects/effect_names.py): its name and its icon.
+/// `hero`: whose effect it was, where the same one is several heroes'.
+pub fn of_effect(effect: &str, hero: &str) -> Option<(&'static str, Option<&'static str>)> {
+    static EFFECTS: OnceLock<HashMap<&'static str, Vec<(&'static str, &'static str)>>> = OnceLock::new();
+    let all = EFFECTS.get_or_init(|| {
+        let mut all: HashMap<_, Vec<_>> = HashMap::new();
+        for line in include_str!("effects.tsv").lines() {
+            let mut parts = line.split('\t');
+            if let (Some(effect), Some(hero), Some(button)) = (parts.next(), parts.next(), parts.next()) {
+                all.entry(effect).or_default().push((hero, button));
+            }
+        }
+        all
+    });
+    let of = all.get(effect)?;
+    let id = of.iter().find(|one| one.0 == hero).or(of.first())?.1;
+    if id == "*" {
+        return Some(("Автоатака", Some("Assets/Textures/storm_ui_icon_talent_autoattack_base.dds")));
+    }
+    let (name, icon) = button(id).map(|one| (one.name.as_str(), one.icon_source.as_deref())).filter(|one| !one.0.is_empty())
+        .or_else(|| talent(id).map(|one| (one.name.as_str(), one.icon_source.as_deref())))?;
+    Some((name.split(" - ").next().unwrap_or(name).trim(), icon))
+}
+
 pub fn talent(id: &str) -> Option<&'static UiTalentDefinition> {
     catalog().talents.get(id).or_else(|| {
         catalog()

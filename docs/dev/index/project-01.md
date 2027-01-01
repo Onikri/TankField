@@ -164,3 +164,17 @@ Tank Field для разработчиков
 ## [tools/community/wizard.bmp](../../../tools/community/wizard.bmp)
 
 Иллюстрация мастера установки
+
+
+## [tools/effects/effect_names.py](../../../tools/effects/effect_names.py)
+
+Сборка, упаковка, документы и настройки
+
+- [L16](../../../tools/effects/effect_names.py#L16) <code>kind_of(tag)</code>
+- [L20](../../../tools/effects/effect_names.py#L20) <code>kinds_for(field, owner)</code>
+- [L32](../../../tools/effects/effect_names.py#L32) <code>main(data, names, out)</code>
+- [L46](../../../tools/effects/effect_names.py#L46) <code>fields(kind, name, seen=())</code>
+- [L60](../../../tools/effects/effect_names.py#L60) <code>leads(kind, name)</code>
+- [L75](../../../tools/effects/effect_names.py#L75) <code>walk(starts, most=14)</code>
+- [L84](../../../tools/effects/effect_names.py#L84) <code>damages(name)</code>
+- [L124](../../../tools/effects/effect_names.py#L124) <code>offer(effect, far, rank, button)</code>

@@ -464,6 +464,7 @@ pub unsafe fn serve() -> ! {
                     let opens = matches!(c, Command::Open { .. });
                     let beside = if let Command::Open { replay, .. } = &c { beside(replay) } else { None };
                     obey(c);
+                    if screen::ON && (*std::ptr::addr_of!(MATCH)).is_some() { super::kernel::real_ones_go_on() }
                     if opens { last = Instant::now(); if let Some(m) = (*std::ptr::addr_of_mut!(MATCH)).as_mut() { m.ahead.extend(waiting.drain(..)); if let Some(lines) = beside { m.ahead.extend(lines); m.ahead.make_contiguous().sort_by_key(|x| x.0); obey(Command::Recorded(false)) } } }
                 }
                 Err(true) => { super::counted(); close(); disk::clean(); broken_off() }
@@ -486,6 +487,10 @@ pub unsafe fn serve() -> ! {
             let percent = if there { 100 } else { ((super::LOOP - m.from) * 100 / (to - m.from).max(1)) as u8 };
             if std::mem::replace(&mut m.told, percent) != percent || there { say(Event::Seeking { to, percent }) }
             if there {
+                if CHECKED && RECORDED && m.follow.is_none() && !m.over && super::LOOP == to && super::rewind::pin(to) {
+                    remember(m);
+                    println!("pinned replay loop {to}");
+                }
                 (m.goal, m.clock) = (None, super::LOOP as f64); // else the match stands until the clock has gone the same way
                 state();
                 while let Some(c) = (*std::ptr::addr_of_mut!(MATCH)).as_mut().and_then(|m| m.held.pop_front()) { obey(c) }
@@ -518,6 +523,7 @@ pub unsafe fn serve() -> ! {
             super::surface::camera::goes_on(m.clock);
             let began = super::surface::now();
             let (part, since) = (m.clock - super::LOOP as f64, Instant::now());
+            super::kernel::real_ones_go_on();
             picture(part, ms as u64);
             super::surface::eyes::main_took(since);
             if !m.speed.is_infinite() && !super::show::dance::filmed() { super::surface::eyes::picture(|| picture(part, 0)) }
@@ -589,6 +595,7 @@ unsafe fn picture(part: f64, ms: u64) {
     XMM[0] = part.to_bits() as u128;
     call(Place::Rva(PICTURE), &[]);
     super::surface::person::done();
+    super::kernel::real_ones_go_on();
     screen::frame(ms);
     let m = system::machine();
     (m.tick, m.filetime) = (tick, filetime);
@@ -611,6 +618,7 @@ unsafe fn tick() -> bool {
         done(c);
         QUIET = false;
     }
+    if screen::ON { super::kernel::real_ones_go_on() }
     let at = super::LOOP;
     while m.ahead.front().is_some_and(|c| c.0 <= super::LOOP) { let (_, c) = m.ahead.pop_front().unwrap(); begin(c); if (*std::ptr::addr_of!(MATCH)).is_none() { return false } }
     if super::LOOP != at { return false } // taken back
@@ -628,6 +636,7 @@ unsafe fn tick() -> bool {
         w32(object + 0x1d878, 0); // the time that has gathered: one step for every call of the frame
         if !RECORDED { w32(object + 0x1d938, 0) } // "the replay is at its end": it is not listened to
         call(Place::Rva(super::FRAME), &[object, 62]);
+        if screen::ON { super::kernel::real_ones_go_on() }
         system::next_frame();
         if time() != before { break }
     }
@@ -639,8 +648,7 @@ unsafe fn tick() -> bool {
     super::facts::after(&m.stream, super::LOOP);
     super::combat::after(&m.stream, super::LOOP, &rows);
     if std::mem::replace(&mut m.point, false) {
-        m.points.retain(|p| p.at != super::LOOP);
-        m.points.push(Point { at: super::LOOP, wrote: m.wrote, due: m.due.clone(), facts: super::facts::keep(), combat: super::combat::keep(), tactics: tactics::keep(), heard: HEARD, checked: CHECKED });
+        remember(m);
     }
     if let (Some(f), None, 0) = (&m.follow, m.goal, super::LOOP % 16) {
         let sum = rows.iter().chain(&sum.to_le_bytes()).fold(0xcbf29ce484222325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3));
@@ -658,7 +666,7 @@ unsafe fn close() {
 }
 unsafe fn state() { if let Some(m) = (*std::ptr::addr_of!(MATCH)).as_ref() { say(Event::State { playing: m.playing, speed: m.speed }) } }
 /// What changes the match: kept in the journal.
-fn changes(c: &Command) -> bool { use Command::*; matches!(c, Arrange(_) | Recorded(_) | RecordedOf { .. } | Hero { .. } | Look { .. } | Skin { .. } | Unit { .. } | Decor { .. } | Undecor(_) | Light(_) | Camp { .. } | Asks { .. } | Remove(_) | Clear | Move { .. } | Owner { .. } | Unhook(_) | Lead { .. } | Vitals { .. } | Order { .. } | Held { .. } | Press { .. } | Jump(_) | Run { .. } | Waves(_) | Seed(_) | Level { .. } | Talent { .. } | Stacks { .. } | Ai { .. } | Mark { .. } | Behave { .. } | Buff { .. } | Strike { .. } | Cooldown { .. } | Charge { .. } | LifePercent { .. } | Refresh { .. } | Animate { .. }) }
+pub fn changes(c: &Command) -> bool { use Command::*; matches!(c, Arrange(_) | Recorded(_) | RecordedOf { .. } | Hero { .. } | Look { .. } | Skin { .. } | Unit { .. } | Decor { .. } | Undecor(_) | Light(_) | Camp { .. } | Asks { .. } | Remove(_) | Clear | Move { .. } | Owner { .. } | Unhook(_) | Lead { .. } | Vitals { .. } | Order { .. } | Held { .. } | Press { .. } | Jump(_) | Run { .. } | Waves(_) | Seed(_) | Level { .. } | Talent { .. } | Stacks { .. } | Ai { .. } | Mark { .. } | Behave { .. } | Buff { .. } | Strike { .. } | Cooldown { .. } | Charge { .. } | LifePercent { .. } | Refresh { .. } | Animate { .. }) }
 
 /// LIVE_HEARD=1: what the client says and asks is printed with the loop it came at, for a match that went another way than its record.
 pub unsafe fn told(what: impl FnOnce() -> String) {
@@ -764,7 +772,8 @@ unsafe fn act(c: Command) { done(tactics::quietly(|| tactics::settled(c))) }
 unsafe fn done(c: Command) {
     use Command::*;
     let Some(m) = (*std::ptr::addr_of_mut!(MATCH)).as_mut() else { return };
-    if changes(&c) { CHECKED = false; m.done.push((super::LOOP, c.clone())) }
+    // Returning after a clean rewind still truncates future orders in begin(), but leaves checks enabled.
+    if changes(&c) && !(matches!(c, Recorded(true)) && CHECKED && HEARD == u16::MAX) { CHECKED = false; m.done.push((super::LOOP, c.clone())) }
     match c {
         Play | Pause => { m.playing = matches!(c, Play); state() }
         Asked(ask) => { let what = format!("{ask:?}"); let told = tactics::quietly(|| super::surface::look::tell(ask, screen::SIZE)); println!("asked at {}: {what} = {}", super::LOOP, format!("{told:?}").chars().take(300).collect::<String>()) }
@@ -871,6 +880,11 @@ unsafe fn arrive() {
         }
     }
 }
+unsafe fn remember(m: &mut Match) {
+    let present = super::rewind::points();
+    m.points.retain(|p| p.at != super::LOOP && present.contains(&p.at));
+    m.points.push(Point { at: super::LOOP, wrote: m.wrote, due: m.due.clone(), facts: super::facts::keep(), combat: super::combat::keep(), tactics: tactics::keep(), heard: HEARD, checked: CHECKED });
+}
 /// A point the engine has just made; the rest is kept when the loop is over.
 pub unsafe fn point(_: u32) { if let Some(m) = (*std::ptr::addr_of_mut!(MATCH)).as_mut() { m.point = true } }
 /// The decorations that stand after these commands, each as it is by now.
@@ -896,7 +910,7 @@ fn decorations(done: &[(u32, Command)]) -> Vec<Command> {
 unsafe fn seek(to: u32) -> Result<(), String> {
     let m = (*std::ptr::addr_of_mut!(MATCH)).as_mut().ok_or("no match is open")?;
     if to < super::LOOP {
-        let point = m.points.iter().rfind(|p| p.at <= to).cloned().ok_or(format!("there is no point before loop {to}"))?;
+        let point = m.points.iter().filter(|p| p.at <= to).max_by_key(|p| p.at).cloned().ok_or(format!("there is no point before loop {to}"))?;
         let began = Instant::now();
         if screen::ON { super::watched::before_the_way_back() }
         super::combat::before_the_way_back();

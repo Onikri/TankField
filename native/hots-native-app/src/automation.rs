@@ -20,13 +20,7 @@
 //!   focus <unit> [zoom]          center the camera on a hero
 //!   camera <game|top|fit|free|hero|third>
 //!   zoom <z>                     camera zoom (0.18-4; smaller is closer)
-//!   pan <x> <y>                  center the camera on a map point
 //!   fog <on|off>                 game fog of war
-//!   overlay <grid|ranges|vision|structures> <on|off>
-//!   cast <unit> <slot|AbilityId> [self | unit <id> | point <x> <y> | offset <dx> <dy>]
-//!                                slot is Q W E R D, Ability1…, Heroic, Trait,
-//!                                Active1-6; the default target is the caster
-//!   move <unit> <x> <y> | stop <unit>
 //!   replay <path>                open a replay file (computed by the engine, played while it is)
 //!   play <on|off> | seek <s> | speed <x> | workspace <replay|tactics>
 //!   look <yaw> <pitch> <zoom>    angles in radians of the present view, over the engine's picture as well
@@ -36,7 +30,7 @@
 //!                                the mouse and the keyboard, as if from the window (points); one of them a frame
 //!   side <left|right|talents> <on|off>  a side panel open or folded
 //!   screenshot <name>            next presented frame → <name>.png
-//!   state <name> [actor-filter]  heroes, actor machine and slots → <name>.json
+//!   state <name>                 embedded engine state → <name>.json
 //!   log <text>                   marker in tank-field-native-runtime.log
 //!   quit                         close the app
 
@@ -213,7 +207,7 @@ impl Automation {
         let Some(batch) = self.batch.as_mut() else {
             return;
         };
-        if let Some(error) = app.engine.as_ref().filter(|_| app.engine_shown).and_then(|engine| engine.has_failed()) {
+        if let Some(error) = app.engine.as_ref().and_then(|engine| engine.has_failed()) {
             if batch.failed.is_none() {
                 batch.wait = None;
                 batch.fail("the engine", error);
@@ -230,13 +224,10 @@ impl Automation {
                         }
                     }
                     Wait::Loaded { deadline, line } => {
-                        if scene_ready(app) {
+                        if engine_ready(app) {
                             batch.ok(&line, "loaded");
-                        } else if !app.scene_loader.is_loading()
-                            && app.scene_error.is_some()
-                            && app.scene_requested_map == Some(app.selected_map)
-                        {
-                            batch.fail(&line, app.scene_error.clone().unwrap_or_default());
+                        } else if let Some(error) = &app.engine_error {
+                            batch.fail(&line, error.clone());
                         } else if Instant::now() >= deadline {
                             batch.fail(&line, "timeout".to_owned());
                         } else {
@@ -411,17 +402,11 @@ enum PendingWait {
     Screenshot(String),
 }
 
-fn scene_ready(app: &NativeApp) -> bool {
-    if let Some(engine) = app.engine.as_ref().filter(|_| app.engine_shown) {
+fn engine_ready(app: &NativeApp) -> bool {
+    if let Some(engine) = app.engine.as_ref() {
         return engine.is_ready() || engine.error.is_some();
     }
-    !app.scene_loader.is_loading()
-        && app.replay.as_ref().is_none_or(|replay| replay.playback.is_some() || replay.error.is_some())
-        && app.scene_requested_map == Some(app.selected_map)
-        && app
-            .scene
-            .as_ref()
-            .is_some_and(|scene| scene.loaded_map == app.selected_map)
+    false
 }
 
 fn number<T: std::str::FromStr>(value: Option<&str>, what: &str) -> Result<T, String> {
@@ -478,6 +463,8 @@ fn run_command(
                 return Err(format!("map index must be below {}", crate::ui::map_count()));
             }
             app.selected_map = index;
+            #[cfg(all(windows, feature = "engine"))]
+            crate::engine_training::begin(app, crate::ui::map_slug(index));
             done(crate::ui::map_slug(index).to_owned())
         }
         "hero" => {
@@ -492,10 +479,7 @@ fn run_command(
             }
             let id = words.next().ok_or("missing hero id")?;
             let index = crate::hero_catalog::index_by_id(id);
-            let roster = if blue { &mut app.blue_roster } else { &mut app.red_roster };
-            roster[slot - 1] = index;
-            app.scene_requested_map = None;
-            app.hero_swap_slot = Some((blue, slot - 1));
+            crate::engine_ui::pick_hero(app, (if blue { 0 } else { 5 }) + slot as u32, index);
             done(format!("catalog index {index}"))
         }
         "select" => {
@@ -510,14 +494,12 @@ fn run_command(
         }
         "focus" => {
             let unit = hero_unit(words.next())?;
-            let scene = app.scene.as_ref().ok_or("no scene")?;
-            let hero = scene.hero_snapshot(unit).ok_or("hero not spawned")?;
-            app.camera_pan = scene.camera_pan_for_map_position(hero.position);
+            crate::engine_ui::focus(app, unit);
             app.camera_zoom = words
                 .next()
                 .map_or(Ok(app.camera_zoom), |value| number::<f32>(Some(value), "zoom"))?
                 .clamp(0.18, 4.0);
-            done(format!("{:?}", hero.position))
+            done(unit.to_string())
         }
         "camera" => {
             let mode = match words.next().map(str::to_ascii_lowercase).as_deref() {
@@ -537,12 +519,6 @@ fn run_command(
             app.camera_zoom = number::<f32>(words.next(), "zoom")?.clamp(0.18, 4.0);
             done(String::new())
         }
-        "pan" => {
-            let point = [number::<f32>(words.next(), "x")?, number::<f32>(words.next(), "y")?];
-            let scene = app.scene.as_ref().ok_or("no scene")?;
-            app.camera_pan = scene.camera_pan_for_map_position(point);
-            done(String::new())
-        }
         "fog" => {
             app.show_game_fog = switch(words.next())?;
             done(String::new())
@@ -552,17 +528,15 @@ fn run_command(
             app.open_replay(&path);
             done(String::new())
         }
-        "seek" => {
-            app.timeline_seconds = number(words.next(), "seconds")?;
-            done(String::new())
-        }
-        "play" => {
-            app.playing = switch(words.next())?;
-            done(String::new())
-        }
-        "speed" => {
-            app.playback_speed = number(words.next(), "speed")?;
-            done(String::new())
+        action @ ("seek" | "play" | "speed") => {
+            let engine = app.engine.as_mut().ok_or("no engine")?;
+            let command = match action {
+                "seek" => format!("lesson seek {}", (number::<f64>(words.next(), "seconds")? * 16.0) as u32),
+                "play" => if switch(words.next())? { "play".into() } else { "pause".into() },
+                _ => format!("speed {}", number::<f64>(words.next(), "speed")?),
+            };
+            crate::engine_ui::automation(engine, &command)?;
+            done(command)
         }
         #[cfg(all(windows, feature = "engine"))]
         "scenarios" => {
@@ -590,79 +564,6 @@ fn run_command(
             };
             done(String::new())
         }
-        "overlay" => {
-            let name = words.next().unwrap_or_default().to_ascii_lowercase();
-            let value = switch(words.next())?;
-            match name.as_str() {
-                "grid" => app.show_grid = value,
-                "ranges" => app.show_ranges = value,
-                "vision" => app.show_vision = value,
-                "structures" => app.show_structures = value,
-                other => return Err(format!("unknown overlay {other}")),
-            }
-            done(String::new())
-        }
-        "move" | "stop" => {
-            let unit = hero_unit(words.next())?;
-            let scene = app.scene.as_ref().ok_or("no scene")?;
-            let accepted = if command == "stop" {
-                scene.command_hero_stop(unit)
-            } else {
-                let target = [number::<f32>(words.next(), "x")?, number::<f32>(words.next(), "y")?];
-                scene.command_hero_move(unit, target, false)
-            };
-            if accepted {
-                done(String::new())
-            } else {
-                Err("command rejected".to_owned())
-            }
-        }
-        "cast" => {
-            let unit = hero_unit(words.next())?;
-            let wanted = words.next().ok_or("missing slot or ability")?;
-            let slot = match wanted.to_ascii_lowercase().as_str() {
-                "q" => "Ability1",
-                "w" => "Ability2",
-                "e" => "Ability3",
-                "r" => "Heroic",
-                "d" => "Trait",
-                _ => wanted,
-            };
-            let scene = app.scene.as_ref().ok_or("no scene")?;
-            let hero = scene.hero_gameplay_definition(unit).ok_or("no hero definition")?;
-            let ability = hero
-                .abilities
-                .iter()
-                .filter(|ability| {
-                    ability.slot.eq_ignore_ascii_case(slot) || ability.ability_id.eq_ignore_ascii_case(wanted)
-                })
-                .find(|ability| {
-                    scene.hero_ability_command_is_visible(unit, &ability.ability_id, &ability.command)
-                        && scene.hero_ability_is_available(unit, &ability.ability_id)
-                })
-                .ok_or_else(|| format!("no available ability for {wanted}"))?;
-            let ability_id = ability.ability_id.to_string();
-            let caster = scene.hero_snapshot(unit).ok_or("hero not spawned")?.position;
-            let target = match words.next().map(str::to_ascii_lowercase).as_deref() {
-                None | Some("self") => caster,
-                Some("unit") => {
-                    let target = hero_unit(words.next())?;
-                    scene.hero_snapshot(target).ok_or("target not spawned")?.position
-                }
-                Some("point") => [number(words.next(), "x")?, number(words.next(), "y")?],
-                Some("offset") => [
-                    caster[0] + number::<f32>(words.next(), "dx")?,
-                    caster[1] + number::<f32>(words.next(), "dy")?,
-                ],
-                Some(other) => return Err(format!("unknown target {other}")),
-            };
-            let state = scene.hero_ability_command_state(unit, &ability_id, target);
-            if scene.command_hero_ability(unit, &ability_id, target, false) {
-                done(ability_id)
-            } else {
-                Err(format!("{ability_id} rejected: {:?}", state.availability))
-            }
-        }
         "look" => {
             app.camera_yaw = number(words.next(), "yaw")?;
             app.camera_pitch = number(words.next(), "pitch")?;
@@ -685,7 +586,8 @@ fn run_command(
             match which {
                 Some("left") => app.left_panel_open = open,
                 Some("right") => app.right_panel_open = open,
-                Some("talents") => app.talent_panel_open = open,
+                #[cfg(all(windows, feature = "engine"))]
+                Some("talents") => app.engine.as_mut().ok_or("no engine")?.box_of_sand.set_talents(open),
                 other => return Err(format!("expected left/right/talents, got {other:?}")),
             }
             done(format!("{which:?} {open}"))
@@ -701,10 +603,7 @@ fn run_command(
             }
             done("map selection".to_owned())
         }
-        "engine_show" => {
-            app.engine_shown = words.next() != Some("off");
-            done("asked".to_owned())
-        }
+        "engine_show" => done("built in".to_owned()),
         "sound" => {
             let line = words.collect::<Vec<_>>().join(" ");
             crate::engine_sound::automation(&line)?;
@@ -720,32 +619,11 @@ fn run_command(
             crate::engine_ui::automation(engine, &line)?;
             done(line)
         }
-        "engine_state" => {
+        "engine_state" | "state" => {
             let name = words.next().ok_or("missing name")?;
             let engine = app.engine.as_ref().ok_or_else(|| app.engine_error.clone().unwrap_or("no engine".to_owned()))?;
             let path = out.join(format!("{name}.json"));
             std::fs::write(&path, engine.report().to_string()).map_err(|error| error.to_string())?;
-            done(path.display().to_string())
-        }
-        "state" => {
-            let name = words.next().ok_or("missing name")?;
-            let scene = app.scene.as_ref().ok_or("no scene")?;
-            let mut state = scene.automation_state(words.next());
-            if let Some(object) = state.as_object_mut() {
-                object.insert("selected_unit".into(), app.selected_gameplay_unit_id().into());
-                object.insert("fps".into(), app.measured_fps.into());
-                object.insert(
-                    "camera".into(),
-                    serde_json::json!({
-                        "mode": format!("{:?}", app.camera),
-                        "pan": [app.camera_pan.x, app.camera_pan.y],
-                        "zoom": app.camera_zoom,
-                    }),
-                );
-            }
-            let path = out.join(format!("{name}.json"));
-            let text = serde_json::to_string_pretty(&state).map_err(|error| error.to_string())?;
-            std::fs::write(&path, text).map_err(|error| error.to_string())?;
             done(path.display().to_string())
         }
         other => Err(format!("unknown command {other}")),

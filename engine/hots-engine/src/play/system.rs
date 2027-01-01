@@ -471,6 +471,7 @@ unsafe fn mapped(a: u64) -> bool {
     state::VirtualQuery(a, info.as_mut_ptr(), 48) != 0 && info[4] as u32 == 0x1000 && info[4] >> 32 & 0x101 == 0
 }
 pub unsafe fn call(a: u64, args: &[u64; 16]) -> u64 {
+    super::kernel::breath();
     let m = machine();
     let (f, n) = match m.answers.get(&a) {
         Some(x) => *x,

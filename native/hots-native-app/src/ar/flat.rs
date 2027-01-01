@@ -1,4 +1,4 @@
-﻿//! Compatibility overlay for frames without the engine's depth pass.
+//! Compatibility overlay for frames without the engine's depth pass.
 use super::*;
 
 pub(super) fn ray(p: Pose, part: Vec2) -> [f32; 3] {
@@ -134,3 +134,4 @@ pub(super) fn paint(
         .collect();
     words(ui, v, &layer.words, &pixels, map);
 }
+

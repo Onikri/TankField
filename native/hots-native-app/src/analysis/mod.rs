@@ -169,7 +169,7 @@ impl Analysis {
     /// The same for the match the engine shows.
     pub fn ask_for(&mut self, path: &Path, loops: u32) {
         let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        self.ask(&ReplayEntry { path: path.to_string_lossy().into_owned(), name, build: crate::replay_passport::own_build(), loops, playable: true, computed: false, card: None });
+        self.ask(&ReplayEntry { path: path.to_string_lossy().into_owned(), name, build: crate::replay_passport::own_build(), loops, playable: true, card: None });
     }
     /// The match is played once more: of the first time only the report is left, and the prices need all of it.
     fn price(&mut self, name: &str, path: &Path) {
@@ -177,7 +177,7 @@ impl Analysis {
         match header {
             Ok(header) => {
                 self.priced.insert(name.to_owned());
-                self.ask(&ReplayEntry { path: path.to_string_lossy().into_owned(), name: name.to_owned(), build: header.build, loops: header.game_loops, playable: true, computed: false, card: None });
+                self.ask(&ReplayEntry { path: path.to_string_lossy().into_owned(), name: name.to_owned(), build: header.build, loops: header.game_loops, playable: true, card: None });
             }
             Err(why) => {
                 self.failed.insert(name.to_owned(), why);
@@ -277,7 +277,6 @@ fn handed_over() -> Option<Wish> {
 }
 fn show_the_moment(app: &mut NativeApp) {
     let Some(mut wish) = app.analysis.wish.take() else { return };
-    app.engine_shown = true;
     if app.engine_error.is_some() {
         return; // the engine's page says why
     }
@@ -417,7 +416,7 @@ fn list(ui: &mut egui::Ui, app: &mut NativeApp, analysis: &mut Analysis, p: &Pal
     if let Some(run) = &analysis.run {
         let (map, date) = called(&run.name);
         let card = replays.card(&run.path).cloned();
-        let entry = ReplayEntry { path: run.path.to_string_lossy().into_owned(), name: run.name.clone(), build: 0, loops: run.loops, playable: true, computed: false, card };
+        let entry = ReplayEntry { path: run.path.to_string_lossy().into_owned(), name: run.name.clone(), build: 0, loops: run.loops, playable: true, card };
         shown.retain(|one| one.0.name != entry.name);
         row(ui, analysis, &entry, &map, &date, false, Vec2::new(wide, ROW), p);
         ui.add_space(8.0);

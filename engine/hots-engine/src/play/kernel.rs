@@ -195,6 +195,9 @@ unsafe fn enter_thread(to: usize) {
     let entered = t.context;
     change(left, entered);
 }
+// When a script yields for sound, only the real-time threads may run
+// before it resumes. In particular no other game script can re-enter it.
+static mut AUDIO_RETURN: Option<usize> = None;
 /// Finds who can go on, this thread the last.
 unsafe fn schedule() {
     loop {
@@ -202,6 +205,7 @@ unsafe fn schedule() {
         let n = k.threads.len();
         for i in 1..=n {
             let t = (k.now + i) % n;
+            if AUDIO_RETURN.is_some_and(|owner| owner != t && !k.threads[t].real) { continue }
             if k.threads[t].done.is_some() || k.threads[t].held > 0 { continue }
             let result = match k.threads[t].wait.clone() {
                 None => Some(k.threads[t].result),
@@ -256,6 +260,41 @@ pub unsafe fn real_ones_go_on() {
     let (k, now) = (kernel(), real_time());
     if ON && k.threads.iter().any(|t| t.real && t.done.is_none() && t.held == 0 && t.wait.as_ref().is_some_and(|w| w.1.is_some_and(|u| u <= now))) { give_way() }
 }
+/// A long script or load can run for much longer than the output buffer.
+/// Give the mixer a turn, preserving the game's clock and scheduling order.
+pub unsafe fn audio_slice() {
+    if !ON || STARTS || AUDIO_RETURN.is_some() { return }
+    let k = kernel();
+    let owner = k.now;
+    if k.threads.get(owner).is_none_or(|t| t.real || t.held != 0) { return }
+    AUDIO_RETURN = Some(owner);
+    real_ones_go_on();
+    AUDIO_RETURN = None;
+}
+/// When the mixer had its last turn, by the processor's counter, and the longest wait since `longest` was asked, with who kept it waiting.
+static mut TURN: u64 = 0;
+static mut KEPT: (u64, [u32; 8]) = (0, [0; 8]);
+/// Whatever the engine works on, it asks the system for something again and again: there the mixer gets its turn when the last one is some
+/// milliseconds ago. A picture that takes long (models that are seen for the first time, a unit's birth) is no reason for a hole in the sound.
+#[inline]
+pub unsafe fn breath() {
+    const SOME: u64 = 10_000_000; // 3 to 5 ms
+    let now = core::arch::x86_64::_rdtsc();
+    if now.wrapping_sub(TURN) < SOME { return }
+    turn(now)
+}
+#[cold]
+unsafe fn turn(now: u64) {
+    if !ON || STARTS || AUDIO_RETURN.is_some() { return }
+    let k = kernel();
+    if k.threads.get(k.now).is_none_or(|t| t.real || t.held != 0) { return }
+    let waited = now.wrapping_sub(TURN);
+    if TURN != 0 && waited > KEPT.0 { KEPT = (waited, std::array::from_fn(|n| if super::DEPTH > n { super::CHAIN[(super::DEPTH - 1 - n).min(4095)] } else { 0 })) }
+    audio_slice();
+    TURN = core::arch::x86_64::_rdtsc();
+}
+/// The longest time without a turn since the last question, in the processor's counts, and the functions that ran then, the innermost first.
+pub unsafe fn longest() -> (u64, [u32; 8]) { std::mem::replace(&mut *std::ptr::addr_of_mut!(KEPT), (0, [0; 8])) }
 /// The others may run once.
 pub unsafe fn give_way() { let k = kernel(); let now = k.now; k.threads[now].wait = Some((Wait::Time, Some(if k.threads[now].real { 0 } else { machine().filetime }))); schedule() }
 pub unsafe fn sleep(ms: u32) { if ms == 0 { give_way() } else { wait(Wait::Time, ms); } }
@@ -265,6 +304,7 @@ pub unsafe fn polled() {
     let k = kernel();
     k.polls += 1;
     if k.polls % 4096 == 0 { super::system::advance(1); give_way() }
+    else if k.polls % 128 == 0 { audio_slice() }
 }
 /// A loop that waits for what another thread writes.
 unsafe fn paused() {

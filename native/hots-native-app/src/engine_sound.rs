@@ -60,9 +60,9 @@ fn keep(sound: &Sound) {
 
 /// Before every picture: the engine hears of it at once, also in the middle of a match.
 #[cfg(all(windows, feature = "engine"))]
-pub fn tell_the_engine() {
+pub fn tell_the_engine(ready: bool) {
     let now = *sound();
-    hots_play::play::sound::loud(now.on, now.loud);
+    hots_play::play::sound::loud(ready && now.on, now.loud);
 }
 
 pub fn is_on() -> bool {

@@ -242,9 +242,13 @@ unsafe fn keeps_pace() {
     if WAITS.is_none() { WAITS = Some(std::env::var_os("PLAY_NOWAIT").is_none()); DONE = CreateEventW(0, 0, 0, 0) }
     if WAITS != Some(true) || number <= AHEAD || DONE == 0 { return }
     let (due, began) = (number - AHEAD, now());
+    if mine.ring.ready() >= due { return }
+    // Register the fence once. The mixer shares this thread and must run
+    // even when a shader or a long GPU frame holds up presentation.
+    if method::<extern "system" fn(u64, u64, isize) -> i32>(mine.ring.fence, 9)(mine.ring.fence, due, DONE) < 0 { return }
     while mine.ring.ready() < due && now() - began < 10_000_000_000 {
-        if method::<extern "system" fn(u64, u64, isize) -> i32>(mine.ring.fence, 9)(mine.ring.fence, due, DONE) < 0 { return }
-        WaitForSingleObject(DONE, 500);
+        if WaitForSingleObject(DONE, 5) == u32::MAX { return }
+        super::kernel::real_ones_go_on();
     }
 }
 /// The picture gets another size, as the client itself does it when its window has (0x13769c0, message 5): the size it keeps, what the

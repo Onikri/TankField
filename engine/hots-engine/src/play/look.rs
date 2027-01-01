@@ -348,6 +348,7 @@ pub(super) unsafe fn answer(shared: &Shared, size: (u32, u32)) {
     *open(&talk.layout) = Layout { clock: clock().map(|c| c - LOOP as f32 / 16.0), ..super::super::screen::layout() };
     for (n, ask) in std::mem::take(&mut *open(&talk.asks)) {
         super::super::live::told(|| format!("{ask:?}").chars().take(400).collect::<String>());
+        super::super::kernel::real_ones_go_on();
         let told = tell(ask, size);
         super::super::live::told(|| format!("  = {}", format!("{told:?}").chars().take(160).collect::<String>()));
         open(&talk.answers).insert(n, told);

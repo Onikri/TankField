@@ -129,6 +129,8 @@ pub struct Engine {
     pub clock: Option<f32>,
     /// The loop on its way to, and percent.
     pub seeking: Option<(u32, u8)>,
+    pub scrub: Option<u32>,
+    audio_ready: Option<Instant>,
     /// The loading screen, as long as it is up.
     pub loading: Option<crate::loading::Loading>,
     pub error: Option<String>,
@@ -214,6 +216,8 @@ impl Engine {
             loops: 0,
             clock: None,
             seeking: None,
+            scrub: None,
+            audio_ready: None,
             loading: (!is_trial()).then(|| crate::loading::Loading::new(true)),
             error: None,
             refused: None,
@@ -328,6 +332,8 @@ impl Engine {
         self.open_now(replay, sandbox);
     }
     fn open_now(&mut self, replay: &Path, sandbox: bool) {
+        self.view.history.clear();
+        self.scrub = None;
         self.ar.reset_meter();
         self.preparing = None;
         self.file = replay.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -524,7 +530,9 @@ impl Engine {
                     self.send(Command::Play);
                 }
                 Event::State { playing, speed } => {
-                    (self.playing, self.speed, self.seeking) = (playing, speed, None);
+                    (self.playing, self.speed) = (playing, speed);
+                    // a pause on the way is no end of it: the engine tells of 100 percent first
+                    self.seeking = self.seeking.filter(|(_, percent)| *percent < 100);
                 }
                 Event::Seeking { to, percent } => self.seeking = Some((to, percent)),
                 Event::End(at) => {
@@ -563,6 +571,14 @@ impl Engine {
         }
         crate::engine_room::go_on(self);
         crate::loading::follow(self);
+        // Keep the mixer running during loading and restoration. Only fade in
+        // after the first frames and the output queue have settled.
+        if self.stage != Stage::Running || self.loading.is_some() || self.seeking.is_some() {
+            self.audio_ready = None;
+        } else {
+            self.audio_ready.get_or_insert_with(Instant::now);
+        }
+        crate::engine_sound::tell_the_engine(self.audio_ready.is_some_and(|start| start.elapsed().as_millis() >= 250));
     }
 
     /// The loop of the picture that is shown, with the share between two loops.
@@ -577,6 +593,11 @@ impl Engine {
             return;
         }
         if self.view.follow(&self.shared, context) {
+            if self.lessons.match_.recording && !self.sandbox && self.seeking.is_none()
+                && self.stage == Stage::Running && !crate::engine_lessons::has_left_the_recording(self)
+                && crate::engine_lessons::now(self).is_some() {
+                self.view.cache_frame();
+            }
             if let Some(shown) = &self.view.shown {
                 self.pace.shown += 1;
                 self.pace.age += (surface::now() - shown.picture.made) as f64 * 1e-6;
@@ -613,7 +634,16 @@ impl Engine {
         let size = Vec2::new(shown.textures.ring.size.0 as f32, shown.textures.ring.size.1 as f32);
         let whole = cover(rect, size);
         let part = |at: egui::Pos2| ((at - whole.min) / whole.size()).to_pos2();
-        self.view.draw(ui, rect, Rect::from_min_max(part(rect.min), part(rect.max)), false);
+        let crop = Rect::from_min_max(part(rect.min), part(rect.max));
+        let target = self.scrub.take().or_else(|| self.seeking.map(|(at, _)| at));
+        let preview = target.filter(|_| self.lessons.match_.recording && !self.sandbox)
+            .and_then(|at| self.view.cached(at));
+        if let (Some(frame), Some(mut paint)) = (preview, self.view.paint_of(crop, false)) {
+            paint.groups[0] = frame.group.clone();
+            ui.painter().add(egui_wgpu::Callback::new_paint_callback(rect, paint));
+        } else {
+            self.view.draw(ui, rect, crop, false);
+        }
         Some((whole, size))
     }
 
@@ -674,7 +704,7 @@ impl Engine {
         let number = |n: &std::sync::atomic::AtomicU64| n.load(Ordering::Relaxed);
         let made = number(&self.shared.made);
         serde_json::json!({
-            "stage": format!("{:?}", self.stage), "playing": self.playing, "error": self.error, "clock": self.clock, "seeking": self.seeking.is_some(), "position": self.position(),
+            "stage": format!("{:?}", self.stage), "playing": self.playing, "error": self.error, "clock": self.clock, "seeking": self.seeking.is_some(), "position": self.position(), "cached_frames": self.view.history.len(), "cached_seek": self.seeking.is_some_and(|(at, _)| self.view.cached(at).is_some()),
             "pictures_a_second": self.pace.rate, "delay_ms": self.pace.delay_ms, "waited_ms": self.pace.waited_ms, "made": made, "made_a_second": self.pace.made_rate, "painted_a_second": self.pace.painted_rate,
             "without_a_free_texture": number(&self.shared.skipped),
             "handing_over_us": number(&self.shared.spent) as f64 * 1e-3 / made.max(1) as f64,
@@ -804,7 +834,15 @@ struct Held {
     textures: Arc<Textures>,
     picture: Picture,
 }
+struct CachedFrame {
+    at: u32,
+    target: wgpu::TextureView,
+    group: wgpu::BindGroup,
+}
 struct View {
+    history: std::collections::VecDeque<CachedFrame>,
+    reduce: Arc<wgpu::RenderPipeline>,
+    full: wgpu::BindGroup,
     /// 0: the main camera's, k: the k-th one beside it.
     of: usize,
     device: wgpu::Device,
@@ -864,7 +902,7 @@ impl View {
             group(&[entry(0, corners, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None })]),
         ];
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("engine picture"), bind_group_layouts: &[&groups[0], &groups[1]], push_constant_ranges: &[] });
-        let made = |of_srgb: &str, else_: &str| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let made = |of_srgb: &str, else_: &str, format: wgpu::TextureFormat| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("engine picture"),
             layout: Some(&layout),
             vertex: wgpu::VertexState { module: &shader, entry_point: Some("corner"), compilation_options: Default::default(), buffers: &[] },
@@ -873,25 +911,29 @@ impl View {
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
-                entry_point: Some(if state.target_format.is_srgb() { of_srgb } else { else_ }),
+                entry_point: Some(if format.is_srgb() { of_srgb } else { else_ }),
                 compilation_options: Default::default(),
-                targets: &[Some(state.target_format.into())],
+                targets: &[Some(format.into())],
             }),
             multiview: None,
             cache: None,
         });
-        let (pipeline, smaller) = (Arc::new(made("to_linear", "as_it_is")), Arc::new(made("to_linear_smaller", "as_it_is_smaller")));
+        let (pipeline, smaller) = (Arc::new(made("to_linear", "as_it_is", state.target_format)), Arc::new(made("to_linear_smaller", "as_it_is_smaller", state.target_format)));
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
         let parts = Self::parts(device, &pipeline);
-        Self { of: 0, device: device.clone(), queue: state.queue.clone(), pipeline, smaller, sampler, parts, shown: None, next: None, meeting: Default::default(), waited: 0.0 }
+        let reduce = Arc::new(made("to_linear_smaller", "as_it_is_smaller", wgpu::TextureFormat::Rgba8Unorm));
+        let [(buffer, full), _] = Self::parts(device, &pipeline);
+        state.queue.write_buffer(&buffer, 0, &[0.0f32, 0.0, 1.0, 1.0].map(f32::to_le_bytes).concat());
+        Self { history: Default::default(), reduce, full, of: 0, device: device.clone(), queue: state.queue.clone(), pipeline, smaller, sampler, parts, shown: None, next: None, meeting: Default::default(), waited: 0.0 }
     }
     /// The same for a camera beside the main one.
     fn another(&self, of: usize) -> Self {
         Self {
+            history: Default::default(), reduce: self.reduce.clone(), full: self.full.clone(),
             of, device: self.device.clone(), queue: self.queue.clone(), pipeline: self.smaller.clone(), smaller: self.smaller.clone(), sampler: self.sampler.clone(),
             parts: Self::parts(&self.device, &self.pipeline), shown: None, next: None, meeting: Default::default(), waited: 0.0,
         }
@@ -939,6 +981,57 @@ impl View {
             self.queue.on_submitted_work_done(move || old.textures.ring.give(old.picture.slot));
         }
         true
+    }
+
+    // One preview per pair of loops. Only the displayed image is cached,
+    // never its input state or the engine-owned shared texture slot.
+    fn cached(&self, at: u32) -> Option<&CachedFrame> {
+        self.history.iter().min_by_key(|frame| frame.at.abs_diff(at)).filter(|frame| frame.at.abs_diff(at) <= 2)
+    }
+    fn cache_frame(&mut self) {
+        let Some(shown) = &self.shown else { return };
+        let at = shown.picture.at;
+        if self.history.iter().any(|frame| frame.at / 2 == at / 2) { return }
+        let Some(source) = shown.textures.frames.get(shown.picture.slot) else { return };
+        // 256 x 512 x 288 RGBA, 144 MiB of pixels. Reuse the oldest target.
+        let mut frame = if self.history.len() >= 256 {
+            self.history.pop_front().unwrap()
+        } else {
+            let target = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("replay preview"),
+                size: wgpu::Extent3d { width: 512, height: 288, depth_or_array_layers: 1 },
+                mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            }).create_view(&Default::default());
+            let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("replay preview"), layout: &self.pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&target) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                ],
+            });
+            CachedFrame { at, target, group }
+        };
+        frame.at = at;
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("replay preview"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &frame.target, resolve_target: None, depth_slice: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.reduce);
+            pass.set_bind_group(0, source, &[]);
+            pass.set_bind_group(1, &self.full, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        self.queue.submit([encoder.finish()]);
+        self.history.push_back(frame);
     }
 
     fn import(&self, ring: Arc<Ring>) -> Textures {

@@ -95,6 +95,12 @@ fn heroes(engine: &Engine) -> Vec<(u8, u32, [f32; 2])> {
         })
         .collect()
 }
+/// The hero a press at this place of the picture is meant for.
+pub(super) fn hero_at(engine: &Engine, view: &View, at: Pos2) -> Option<u8> {
+    let body = |feet: Pos2| Rect::from_min_max(feet - REACH, feet + Vec2::new(REACH.x, 14.0));
+    let all = heroes(engine).into_iter().filter_map(|(player, _, place)| Some((player, body(view.at(place)?))));
+    all.filter(|one| one.1.contains(at)).min_by(|a, b| a.1.center().distance(at).total_cmp(&b.1.center().distance(at))).map(|one| one.0)
+}
 pub fn is_on(engine: &Engine) -> bool {
     engine.lessons.match_.recording && !engine.sandbox && !engine.lessons.marks.is_on() && !engine.lessons.choice.is_on() && !crate::map_editor::is_on(engine)
 }

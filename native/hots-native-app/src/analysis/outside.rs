@@ -14,7 +14,7 @@ pub fn ask(app: &mut NativeApp, path: &Path) -> Result<String, String> {
         return Err(format!("Реплей записан в версии {}, а движка этой версии здесь нет", header.build));
     }
     let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    app.analysis.ask(&ReplayEntry { path: path.to_string_lossy().into_owned(), name: name.clone(), build: header.build, loops: header.game_loops, playable: true, computed: false, card: None });
+    app.analysis.ask(&ReplayEntry { path: path.to_string_lossy().into_owned(), name: name.clone(), build: header.build, loops: header.game_loops, playable: true, card: None });
     Ok(name)
 }
 /// `card`: who played, for the replay itself may not be here.

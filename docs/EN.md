@@ -1,12 +1,12 @@
 # Tank Field • Alpha guide
 
-[Windows x64 downloads](https://github.com/Onikri/TankField/releases/tag/v0.1.0-alpha.5) · [Русский](RU.md)
+[Windows x64 downloads](https://github.com/Onikri/TankField/releases/tag/v0.1.0-alpha.6) · [Русский](RU.md)
 
 Upgrades reuse the existing folder. Uninstall the previous copy first to relocate it. Your profile is preserved. If annotations disappear, click **2D** at the bottom of the drawing toolbar.
 
 ## Combat meter
 
-Select a hero and press **F9** to start a sample. Press **F9** again to stop. The panel shows damage dealt and taken, healing done and received, and absorption. In the sandbox expand **Манекены** to place enemy or allied dummies. Right-click to finish placement. HP and armor sliders are estimates only. The 20% button lowers actual allied dummy health for healing practice.
+Press **F9** to start a sample and press it again to stop. All ten heroes are counted, the window shows the ones you choose. Shift + left click a hero on the map, or use the plus button in the window, to add or remove him. Damage, healing and damage taken are split by hero, ability and target. In the sandbox expand **Манекены** to place enemy or allied dummies. Right-click to finish placement. HP and armor sliders are estimates only. The 20% button lowers actual allied dummy health for healing practice.
 
 ## Error report
 

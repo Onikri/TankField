@@ -42,14 +42,14 @@ impl Enter {
     }
 }
 
-/// The switch of the strip goes the same ways.
+/// User input cannot change the recording. Explicit entry and scripted lessons use in_turn.
 pub fn on_its_way(engine: &mut Engine, command: Command) -> Option<Command> {
+    if engine.lessons.match_.recording && engine.lessons.enter.inside.is_none()
+        && (hots_play::play::live::changes(&command)
+            || matches!(command, Command::Journal { save: false, .. } | Command::Arena { save: false, .. })) {
+        return None;
+    }
     match command {
-        Command::Recorded(false) if engine.lessons.match_.recording && engine.lessons.enter.inside.is_none() => {
-            // the loop shown is never after the one the match stands at: up to it all is as recorded
-            engine.lessons.enter.inside = now(engine).map(|at| Inside { at, player: 0 });
-            Some(command)
-        }
         Command::Recorded(true) if engine.lessons.enter.inside.is_some() => {
             back(engine);
             None
@@ -147,15 +147,20 @@ pub fn back(engine: &mut Engine) {
     in_turn(engine, Command::Recorded(true)); // with it all that was done after that is forgotten
 }
 
-pub fn button(ui: &mut egui::Ui, engine: &mut Engine) {
+pub fn button(ui: &mut egui::Ui, engine: &mut Engine, narrow: bool) {
     if !engine.lessons.match_.recording {
         return;
     }
-    if engine.lessons.enter.inside.is_some() {
-        if kit::icon_button(ui, icons::ARROW_U_UP_LEFT, true, true, "Вернуться к записи", None).clicked() {
-            back(engine);
-        }
-    } else if kit::icon_button(ui, icons::SIGN_IN, engine.lessons.enter.open, true, "Играть отсюда самому", None).clicked() {
+    let inside = engine.lessons.enter.inside.is_some();
+    let (icon, label) = if inside { (icons::ARROW_U_UP_LEFT, "Вернуться к записи") } else { (icons::SIGN_IN, "Сыграть отсюда") };
+    let clicked = if narrow {
+        kit::icon_button(ui, icon, inside || engine.lessons.enter.open, true, label, None).clicked()
+    } else {
+        kit::button(ui, Some(icon), label, inside || engine.lessons.enter.open).clicked()
+    };
+    if clicked && inside {
+        back(engine);
+    } else if clicked {
         engine.lessons.enter.open ^= true;
         if engine.lessons.enter.player == 0 {
             engine.lessons.enter.player = engine.tactics.player; // the one that is watched

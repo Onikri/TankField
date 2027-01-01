@@ -18,6 +18,18 @@ pub static mut WRITTEN: Option<&'static Port> = None;
 
 pub unsafe fn points() -> Vec<u32> { (0..r64(img(POINTS.1))).map(|k| r32(r64(r64(img(POINTS.0)) + 8 * k))).collect() }
 
+/// The native bar can also keep one transient checkpoint past the last
+/// periodic one. Only pin clean replay state at a completed loop boundary.
+pub unsafe fn pin(at: u32) -> bool {
+    let Some(save) = WRITTEN else { return false };
+    if !points().last().is_some_and(|last| *last < at) { return false }
+    let mut args = [0; 16];
+    args[0] = at as u64;
+    args[1] = 2;
+    (save.run)(&args);
+    points().contains(&at)
+}
+
 /// Not where the match stands when it is left backwards: what was done since the loop began is in such a point already and would be done again.
 pub unsafe fn save(args: &[u64]) -> u64 {
     if args[1] == 2 { return 0 }

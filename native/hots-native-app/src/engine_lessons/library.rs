@@ -127,7 +127,6 @@ pub fn go_on(app: &mut NativeApp) {
     match done {
         Ok(()) => {
             app.workspace = Workspace::Tactics;
-            app.engine_shown = true;
         }
         Err(why) => app.library.say(why, false),
     }

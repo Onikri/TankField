@@ -1,478 +1,931 @@
-use super::{egui, Color32, Engine, View};
+//! The window of the key F9: how much damage and healing a group of heroes does and takes, by heroes, abilities and targets.
+//!
+//! All ten heroes are counted from the start to the end of a measure. Who is shown is only a choice, so a hero who joins the group later brings
+//! everything he has done since the start. In a replay the group follows the heroes chosen in the picture (moment.rs); in the sandbox, where the
+//! left button leads, Shift and the left button put a hero in or take him out.
+use super::{egui, moment, ring_at, Color32, Engine, Layer, Place, Shape, View};
+use crate::{engine_ui, game_ui_catalog, hero_catalog, theme::Palette, ui::kit, NativeApp};
+use egui::{Align, Align2, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
+use egui_phosphor::regular as icons;
 use hots_play::play::{combat, live::Command};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-// Effects can carry extra suffixes (e.g. RighteousnessExpirationDamage)
-// and omit the hero prefix used by the button catalog.
-fn effect_label(id: &str, hero: &str) -> &'static str {
-    if id.starts_with("RegenGlobe") {
-        return "Сфера регенерации";
+const DAMAGE: usize = 0;
+const HEALING: usize = 1;
+const TAKEN: usize = 2;
+const LOOPS: f32 = 16.0;
+const GLOBE: &str = "Assets/Textures/storm_ui_icon_talent_regenerationmaster.dds";
+const MINION: &str = "Assets/Textures/storm_ui_temp_icon_controlminion.dds";
+const WIDTH: f32 = 440.0;
+
+/// The name of an effect in Russian and its icon in the game's files.
+fn of_effect(id: &str, hero: &str) -> (&'static str, Option<&'static str>) {
+    if id.contains("RegenGlobe") {
+        return ("Сфера регенерации", Some(GLOBE));
     }
-    if id.contains("BasicAttack") || id.ends_with("WeaponDamage") || id.ends_with("BasicAttackDamage") {
-        return "Автоатака";
+    if let Some(known) = game_ui_catalog::of_effect(id, hero) {
+        return known;
     }
+    // a hero or an effect that is newer than the table: by the longest beginning of its name that is a button
     let mut stem = id;
     while stem.len() >= 4 {
         for key in [stem.to_owned(), format!("{hero}{stem}")] {
-            if let Some(name) = crate::game_ui_catalog::ability_name(&key)
-                .or_else(|| crate::game_ui_catalog::talent(&key).map(|t| t.name.as_str()))
-                .filter(|name| !name.is_empty())
-            {
-                return name;
+            let found = game_ui_catalog::button(&key).map(|one| (one.name.as_str(), one.icon_source.as_deref())).or_else(|| game_ui_catalog::talent(&key).map(|one| (one.name.as_str(), one.icon_source.as_deref())));
+            if let Some(found) = found.filter(|found| found.0.chars().any(|c| ('А'..='я').contains(&c))) {
+                return found;
             }
         }
-        let Some((end, _)) = stem
-            .char_indices()
-            .rev()
-            .find(|(_, c)| c.is_ascii_uppercase())
-        else {
-            break;
-        };
+        let Some((end, _)) = stem.char_indices().rev().find(|(_, c)| c.is_ascii_uppercase()) else { break };
         stem = &stem[..end];
     }
-    if id.starts_with("ElDruinsMight") {
-        "Мощь Эл’друина"
-    } else if id.starts_with("Righteousness") {
-        "Праведность"
-    } else if id.contains("DivineStar") {
-        "Божественная звезда"
-    } else if id.is_empty() {
-        "Без эффекта"
+    if id.contains("Weapon") {
+        ("Автоатака", Some("Assets/Textures/storm_ui_icon_talent_autoattack_base.dds"))
     } else {
-        "Прочий эффект"
+        ("Прочее", None)
     }
 }
 
-#[derive(Default, Clone)]
+/// What one ability did.
+#[derive(Clone, Default)]
+struct Line {
+    sum: f32,
+    most: f32,
+    count: u32,
+    icon: Option<&'static str>,
+    effects: BTreeSet<String>,
+}
+impl Line {
+    fn join(&mut self, other: &Line) {
+        self.sum += other.sum;
+        self.most = self.most.max(other.most);
+        self.count += other.count;
+        self.icon = self.icon.or(other.icon);
+        self.effects.extend(other.effects.iter().cloned());
+    }
+}
+/// What one hero did and took.
+#[derive(Clone, Default)]
 struct Score {
-    start: u32,
-    end: u32,
-    totals: [f32; 5],
-    effects: BTreeMap<String, [f32; 2]>,
-    targets: BTreeMap<u32, [f32; 2]>,
+    sums: [f32; 3],
+    absorbed: f32,
+    /// By whose ability it is (0: nobody's of the ten) and its name.
+    lines: [BTreeMap<(u8, &'static str), Line>; 3],
+    /// By who was on the other side of it; 0: no hero.
+    others: [BTreeMap<u8, f32>; 3],
+    seconds: Vec<[f32; 3]>,
 }
 impl Score {
-    fn seconds(&self) -> f32 {
-        self.end.saturating_sub(self.start) as f32 / 16.
-    }
-    fn rate(&self, i: usize) -> f32 {
-        self.totals[i] / self.seconds().max(1. / 16.)
-    }
-    fn count(&mut self, h: &combat::Hit, out: bool, incoming: bool) {
-        if out {
-            self.totals[if h.heal { 2 } else { 0 }] += h.amount;
-            if self.effects.len() < 128 || self.effects.contains_key(&h.effect) {
-                self.effects.entry(h.effect.clone()).or_default()[h.heal as usize] += h.amount;
-            }
-            if self.targets.len() < 256 || self.targets.contains_key(&h.victim) {
-                self.targets.entry(h.victim).or_default()[h.heal as usize] += h.amount;
-            }
+    fn count(&mut self, what: usize, second: usize, whose: u8, other: u8, name: &'static str, icon: Option<&'static str>, hit: &combat::Hit) {
+        self.sums[what] += hit.amount;
+        let line = self.lines[what].entry((whose, name)).or_default();
+        line.sum += hit.amount;
+        line.most = line.most.max(hit.amount);
+        line.count += 1;
+        line.icon = line.icon.or(icon);
+        if line.effects.len() < 24 && !line.effects.contains(&hit.effect) {
+            line.effects.insert(hit.effect.clone());
         }
-        if incoming {
-            self.totals[if h.heal { 3 } else { 1 }] += h.amount;
-            self.totals[4] += h.absorbed;
+        *self.others[what].entry(other).or_default() += hit.amount;
+        if second < 4 * 3600 {
+            if self.seconds.len() <= second {
+                self.seconds.resize(second + 1, [0.0; 3]);
+            }
+            self.seconds[second][what] += hit.amount;
         }
     }
 }
-#[derive(Default)]
+/// Everything one measure has counted: by player, of everything and of what is between heroes only.
+#[derive(Clone, Default)]
+struct Measure {
+    start: u32,
+    end: u32,
+    scores: [[Score; 11]; 2],
+}
+impl Measure {
+    fn seconds(&self) -> f32 {
+        self.end.saturating_sub(self.start) as f32 / LOOPS
+    }
+    fn count(&mut self, hit: &combat::Hit, bodies: &HashMap<u32, u8>, names: &mut HashMap<(String, u8), (&'static str, Option<&'static str>)>, heroes: &[String; 11]) {
+        let from = if (1..=10).contains(&hit.player) { hit.player } else { bodies.get(&hit.source).copied().unwrap_or(0) };
+        let to = bodies.get(&hit.victim).copied().unwrap_or(0);
+        if from == 0 && to == 0 {
+            return;
+        }
+        let (name, icon) = if from == 0 && !hit.heal {
+            ("Миньоны, постройки и лагеря", Some(MINION))
+        } else {
+            *names.entry((hit.effect.clone(), from)).or_insert_with(|| of_effect(&hit.effect, &heroes[usize::from(from)]))
+        };
+        let second = (hit.tick.saturating_sub(self.start) as f32 / LOOPS) as usize;
+        for (scope, scores) in self.scores.iter_mut().enumerate() {
+            if scope == 1 && (from == 0 || to == 0) {
+                continue;
+            }
+            if from != 0 && hit.amount > 0.0 {
+                scores[usize::from(from)].count(if hit.heal { HEALING } else { DAMAGE }, second, from, to, name, icon, hit);
+            }
+            if to != 0 && !hit.heal {
+                if hit.amount > 0.0 {
+                    scores[usize::from(to)].count(TAKEN, second, from, from, name, icon, hit);
+                }
+                scores[usize::from(to)].absorbed += hit.absorbed;
+            }
+        }
+    }
+    fn sum(&self, scope: usize, group: u16, what: usize) -> f32 {
+        players(group).map(|player| self.scores[scope][player].sums[what]).sum()
+    }
+}
+fn players(bits: u16) -> impl Iterator<Item = usize> {
+    (1..=10usize).filter(move |player| bits >> player & 1 == 1)
+}
+
+/// A series of blows at one dummy.
+#[derive(Default, Clone)]
+struct Series {
+    start: u32,
+    end: u32,
+    damage: f32,
+    healing: f32,
+}
+impl Series {
+    fn seconds(&self) -> f32 {
+        self.end.saturating_sub(self.start) as f32 / LOOPS
+    }
+}
+
 pub(super) struct Meter {
     open: bool,
     running: bool,
-    player: u8,
-    tag: u32,
-    hero: String,
-    icons:BTreeMap<&'static str,egui::TextureId>,
-    labels: BTreeMap<String, &'static str>,
+    /// Who is shown, a bit for each player, and the one of them whose abilities alone are.
+    group: u16,
+    /// Nobody has been chosen yet and all are shown: the first choice begins a group of its own.
+    everybody: bool,
+    alone: Option<u8>,
+    /// What was chosen in the picture of the replay a picture ago.
+    chosen: u16,
+    what: usize,
+    only_heroes: bool,
+    now: Measure,
+    before: Option<Measure>,
+    /// The seeking of the replay ended the measure; the next one begins when it is over.
+    cut: bool,
+    waits: bool,
     last: u32,
-    score: Score,
-    previous: Option<Score>,
-    dummies: BTreeMap<u32, Score>,
+    heroes: [String; 11],
+    bodies: HashMap<u32, u8>,
+    names: HashMap<(String, u8), (&'static str, Option<&'static str>)>,
+    shown_icons: usize,
+    shown_rows: Vec<(u8, &'static str, f32, bool)>,
+    dummies: BTreeMap<u32, Series>,
     owner: u8,
     armor: i32,
     hp: i32,
     reset: u32,
     pub request: bool,
 }
-impl Meter {
-    pub(super) fn load_icons(&mut self,ctx:&egui::Context,assets:&mut crate::runtime_ui_assets::RuntimeUiAssets){
-        if !self.open{return}
-        for &name in self.labels.values(){
-            if self.icons.contains_key(name){continue}
-            if let Some(id)=crate::game_ui_catalog::icon_by_label(name).and_then(|path|assets.texture(ctx,path)){
-                self.icons.insert(name,id);
-            }
+impl Default for Meter {
+    fn default() -> Self {
+        Self {
+            open: false, running: false, group: 0, everybody: false, alone: None, chosen: 0, what: DAMAGE, only_heroes: false, now: Measure::default(), before: None, cut: false, waits: false, last: 0, heroes: Default::default(),
+            bodies: HashMap::new(), names: HashMap::new(), shown_icons: 0, shown_rows: Vec::new(), dummies: BTreeMap::new(), owner: 0, armor: 0, hp: 5000, reset: 5, request: false,
         }
     }
+}
+impl Meter {
     pub fn report(&self) -> serde_json::Value {
-        serde_json::json!({"icons":self.icons.len(),"effects":self.score.effects,"running":self.running,"player":self.player,"seconds":self.score.seconds(),"totals":self.score.totals,"dummies":self.dummies.iter().map(|(tag,s)|(*tag,s.totals)).collect::<Vec<_>>()})
+        serde_json::json!({
+            "open": self.open, "running": self.running, "waits": self.waits, "everybody": self.everybody, "seconds": self.now.seconds(), "group": players(self.group).collect::<Vec<_>>(), "alone": self.alone, "what": self.what, "only_heroes": self.only_heroes,
+            "sums": (1..=10usize).map(|player| self.now.scores[0][player].sums).collect::<Vec<_>>(), "icons": self.shown_icons,
+            "rows": self.shown_rows.iter().map(|(player, name, sum, icon)| serde_json::json!([player, name, sum, icon])).collect::<Vec<_>>(),
+            "unnamed": self.names.iter().filter(|(_, name)| name.0 == "Прочее").map(|(key, _)| key.0.clone()).collect::<Vec<_>>(),
+            "dummies": self.dummies.iter().map(|(tag, one)| (*tag, one.damage, one.healing)).collect::<Vec<_>>(),
+        })
     }
 }
-pub(super) fn show(ui: &mut egui::Ui, engine: &mut Engine, v: &View) {
-    let ctx = ui.ctx();
+/// The group is this one now; the picture of a replay shows the same heroes chosen.
+fn choose(engine: &mut Engine, m: &mut Meter, group: u16) {
+    m.group = group;
+    m.everybody = false;
+    m.alone = m.alone.filter(|player| group >> player & 1 == 1);
+    if moment::is_on(engine) {
+        engine.ar.moment.chosen = group;
+        m.chosen = group;
+    }
+}
+/// Whom the measure is about before anybody has been chosen; none: about everybody.
+fn first(engine: &Engine) -> Option<u16> {
+    let led = || {
+        let tag = engine.tactics.unit?.0;
+        engine.seen().units.iter().find(|unit| unit.tag == tag && (1..=10).contains(&unit.player)).map(|unit| 1u16 << unit.player)
+    };
+    if moment::is_on(engine) {
+        Some(engine.ar.moment.chosen).filter(|chosen| *chosen != 0)
+    } else {
+        led().or_else(|| engine_ui::hero_of_player(engine, 1).map(|_| 2))
+    }
+}
+
+/// Counts what came since the last picture, and writes over the dummies. True: the press was for the group.
+pub(super) fn in_the_picture(ui: &mut egui::Ui, response: &egui::Response, engine: &mut Engine, v: &View) -> bool {
+    let ctx = ui.ctx().clone();
+    let mut m = std::mem::take(&mut engine.ar.meter);
+    let pressed = !ctx.wants_keyboard_input() && ctx.input(|input| input.events.iter().any(|event| matches!(event, egui::Event::Key { key: egui::Key::F9, pressed: true, repeat: false, modifiers, .. } if modifiers.is_none())));
+    let mut toggle = std::mem::take(&mut m.request) || pressed;
     let seen = engine.seen();
     let tick = seen.at;
-    let can_place = engine.sandbox && !crate::engine_room::is_in(engine);
-    let mut m = std::mem::take(&mut engine.ar.meter);
-    let mut toggle=std::mem::take(&mut m.request) || (!ctx.wants_keyboard_input() && ctx.input(|i|i.events.iter().any(|e|matches!(e,egui::Event::Key{key:egui::Key::F9,pressed:true,repeat:false,modifiers,..} if modifiers.is_none()))));
-    if m.reset == 0 {
-        m.reset = 5;
-        m.hp = 5000;
-    }
-    let selected = engine
-        .tactics
-        .unit
-        .map(|u| u.0)
-        .and_then(|tag| {
-            seen.units
-                .iter()
-                .find(|u| u.tag == tag && (1..=10).contains(&u.player))
-        })
-        .or_else(|| {
-            seen.units
-                .iter()
-                .find(|u| u.tag == seen.heroes[1] && u.tag != 0)
-        });
-    let selected = selected.or_else(|| {
-        let tag = crate::engine_ui::hero_of_player(engine, 1)?;
-        seen.units.iter().find(|u| u.tag == tag)
-    });
-    let dummy = |u: &&hots_play::play::surface::look::Unit| {
-        u.alive
-            && seen
-                .kinds
-                .get(&u.kind)
-                .is_some_and(|k| k == "TargetHeroDummy")
-    };
-    let targets: Vec<_> = seen.units.iter().filter(dummy).collect();
-    let rewind = tick < m.last || engine.seeking.is_some();
+    let back = tick < m.last || engine.seeking.is_some();
     m.last = tick;
-    if rewind {
+    if back {
+        m.cut |= m.running;
         m.running = false;
         m.dummies.clear();
     }
-    let owner = if m.running {
-        m.player
+    if toggle && m.group == 0 {
+        match first(engine) {
+            Some(group) => choose(engine, &mut m, group),
+            None => (m.group, m.everybody) = (0x7fe, true),
+        }
+    }
+    if engine.seeking.is_some() {
+        if std::mem::take(&mut toggle) {
+            m.open = true;
+            m.waits ^= true;
+        }
     } else {
-        selected.map_or(0, |u| u.player)
-    };
+        toggle |= std::mem::take(&mut m.waits);
+    }
+    let dummies: Vec<_> = seen.units.iter().filter(|unit| unit.alive && seen.kinds.get(&unit.kind).is_some_and(|kind| kind == "TargetHeroDummy")).collect();
+
+    // the heroes chosen in the picture of a replay are the group
+    if moment::is_on(engine) {
+        let chosen = engine.ar.moment.chosen;
+        if m.open && chosen != m.chosen {
+            let more = ui.input(|input| input.modifiers.shift || input.modifiers.command);
+            if more && !m.everybody {
+                let group = m.group ^ (m.chosen ^ chosen);
+                choose(engine, &mut m, group);
+            } else if chosen != 0 {
+                choose(engine, &mut m, chosen);
+            }
+        }
+        m.chosen = engine.ar.moment.chosen;
+    }
+    let mut taken = false;
+    let aims = engine.tactics.aiming.is_some() || engine.tactics.placing.is_some() || engine.tactics.drawing.is_some();
+    if m.open && engine.sandbox && !aims && !engine.tactics.walk.leads && response.hovered() && ui.input(|input| input.modifiers.shift && input.pointer.primary_pressed()) {
+        if let Some(player) = response.hover_pos().and_then(|at| moment::hero_at(engine, v, at)) {
+            let group = if m.everybody { 0 } else { m.group } ^ 1 << player;
+            choose(engine, &mut m, group);
+            taken = true;
+        }
+    }
+
+    let hits = combat::meter(m.running || !dummies.is_empty());
+    if m.running {
+        for player in 1..=10u8 {
+            let Some(tag) = engine_ui::hero_of_player(engine, player) else { continue };
+            m.bodies.insert(tag, player);
+            if let Some(other) = seen.heroes.get(usize::from(player)).filter(|tag| **tag != 0) {
+                m.bodies.insert(*other, player);
+            }
+            let kind = seen.units.iter().find(|unit| unit.tag == tag).and_then(|unit| seen.kinds.get(&unit.kind));
+            if let Some(hero) = engine.tactics.hero_of(kind).filter(|hero| **hero != m.heroes[usize::from(player)]) {
+                m.heroes[usize::from(player)] = hero.clone();
+            }
+        }
+    }
+    let owner = players(m.group).next().unwrap_or(0) as u8;
     if m.owner != owner {
         m.dummies.clear();
         m.owner = owner;
     }
-    m.dummies
-        .retain(|tag, _| targets.iter().any(|u| u.tag == *tag));
-    for u in &targets {
-        m.dummies.entry(u.tag).or_default();
-    }
-    let hits = combat::meter(m.running || !targets.is_empty());
-    if !rewind {
-        for h in hits {
-            if m.running && h.tick >= m.score.start {
-                m.score.count(
-                    &h,
-                    h.source == m.tag || h.player == m.player,
-                    h.victim == m.tag,
-                );
+    m.dummies.retain(|tag, _| dummies.iter().any(|unit| unit.tag == *tag));
+    if !back {
+        for hit in &hits {
+            if m.running && hit.tick >= m.now.start {
+                let Meter { now, bodies, names, heroes, .. } = &mut m;
+                now.count(hit, bodies, names, heroes);
             }
-            if (h.player == owner
-                || selected.is_some_and(|u| u.player == owner && u.tag == h.source))
-                && owner != 0
-                && targets.iter().any(|u| u.tag == h.victim)
-            {
-                let s = m.dummies.entry(h.victim).or_default();
-                if s.end == 0 || h.tick.saturating_sub(s.end) > m.reset * 16 {
-                    *s = Score {
-                        start: h.tick,
-                        ..Default::default()
-                    };
+            let ours = m.group >> hit.player.min(15) & 1 == 1 && (1..=10).contains(&hit.player);
+            if ours && dummies.iter().any(|unit| unit.tag == hit.victim) {
+                let pause = m.reset * LOOPS as u32;
+                let one = m.dummies.entry(hit.victim).or_default();
+                if one.end == 0 || hit.tick.saturating_sub(one.end) > pause {
+                    *one = Series { start: hit.tick, ..Series::default() };
                 }
-                s.end = h.tick;
-                s.count(&h, false, true);
+                one.end = hit.tick;
+                *(if hit.heal { &mut one.healing } else { &mut one.damage }) += hit.amount;
             }
         }
     }
     if m.running {
-        m.score.end = tick;
+        m.now.end = tick;
     }
-    for u in &targets {
-        let Some(mut pos) = v.at(u.at) else { continue };
-        pos.y -= if v.pose.view().pitch>1.56 { 30. } else { (v.whole.height() * 0.27).clamp(78., 178.) };
-        if !v.shown.contains(pos) {
-            continue;
-        }
-        let mut text = "Манекен".to_owned();
-        if let Some(s) = m.dummies.get(&u.tag).filter(|s| s.end != 0) {
-            let t = s.seconds().max(1.);
-            let d = s.totals[1];
-            let h = s.totals[3];
-            text = format!("{d:.0} урона  ·  {:.0} DPS  ·  {:.1} с", d / t, s.seconds());
-            if h > 0. {
-                text += &format!("\n{h:.0} лечения  ·  {:.0} HPS", h / t);
-            }
-            if m.armor != 0 || m.hp != 5000 {
-                text += &format!(
-                    "\nРасчёт HP  {:.0}",
-                    (m.hp as f32 - d * (1. - m.armor as f32 / 100.) + h).clamp(0., m.hp as f32)
-                );
-            }
-        }
-        let p = ui.painter().with_clip_rect(v.shown);
-        let g = p.layout_no_wrap(text, egui::FontId::proportional(13.), Color32::WHITE);
-        let r = egui::Rect::from_center_size(pos, g.size());
-        p.rect_filled(
-            r.expand2(egui::vec2(7., 4.)),
-            5.,
-            Color32::from_black_alpha(212),
-        );
-        p.galley(r.min, g, Color32::WHITE);
-    }
-    if m.open {
-        let mut open = true;
-        egui::Window::new("Боевой счётчик")
-            .id(egui::Id::new("combat-meter"))
-            .order(egui::Order::Foreground)
-            .open(&mut open)
-            .default_pos(egui::pos2(
-                ctx.content_rect().right() - 326.,
-                v.shown.top() + 74.,
-            ))
-            .default_width(302.)
-            .resizable(false)
-            .show(ctx, |ui| {
-                let s = &m.score;
-                ui.horizontal(|ui| {
-                    if ui
-                        .button(if m.running {
-                            "Стоп  F9"
-                        } else {
-                            "Начать  F9"
-                        })
-                        .clicked()
-                    {
-                        toggle = true;
-                    }
-                    ui.strong(format!("{:.1} с", s.seconds()));
-                    if m.player != 0 {
-                        ui.label(format!("Игрок {}", m.player));
-                    }
-                });
-                if selected.is_none() && !m.running {
-                    ui.label("Выберите героя для замера");
-                }
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
-                    .max_height((ctx.content_rect().height() - 148.).clamp(96., 460.))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        egui::Grid::new("meter-values")
-                            .min_col_width(46.)
-                            .striped(true)
-                            .show(ui, |ui| {
-                                ui.weak("Показатель");
-                                ui.weak("Всего");
-                                ui.weak("В сек.");
-                                ui.end_row();
-                                for (i, label) in [
-                                    "Урон нанесён",
-                                    "Урон получен",
-                                    "Лечение выдано",
-                                    "Лечение получено",
-                                    "Поглощено",
-                                ]
-                                .iter()
-                                .enumerate()
-                                {
-                                    ui.label(*label);
-                                    ui.monospace(format!("{:.0}", s.totals[i]));
-                                    ui.monospace(format!("{:.1}", s.rate(i)));
-                                    ui.end_row();
-                                }
-                            });
-                        if let Some(old) = &m.previous {
-                            ui.separator();
-                            ui.strong(format!("Прошлый замер · {:.1} с", old.seconds()));
-                            ui.label(format!(
-                                "Урон   {:.0}   ·   {:.1} в сек.",
-                                old.totals[0],
-                                old.rate(0)
-                            ));
-                            ui.label(format!(
-                                "Лечение   {:.0}   ·   {:.1} в сек.",
-                                old.totals[2],
-                                old.rate(2)
-                            ));
-                        }
-                        ui.collapsing("По способностям и целям", |ui| {
-                            let totals = |n: &[f32; 2]| match (n[0] > 0., n[1] > 0.) {
-                                (true, true) => format!("{:.0} урона / {:.0} лечения", n[0], n[1]),
-                                (_, true) => format!("{:.0} лечения", n[1]),
-                                _ => format!("{:.0} урона", n[0]),
-                            };
-                            let mut rows = BTreeMap::<&str,([f32;2],Vec<&str>)>::new();
-                            for (k,n) in &s.effects {
-                                let label=*m.labels.entry(k.clone()).or_insert_with(||effect_label(k,&m.hero));
-                                let row=rows.entry(label).or_default();
-                                row.0[0]+=n[0];row.0[1]+=n[1];row.1.push(k);
-                            }
-                            let mut rows=rows.into_iter().collect::<Vec<_>>();
-                            rows.sort_by(|(_, (a,_)),(_, (b,_))|(b[0]+b[1]).total_cmp(&(a[0]+a[1])));
-                            for (label,(n,keys)) in rows {
-                                ui.horizontal(|ui|{
-                                    if let Some(id)=m.icons.get(label){
-                                        ui.add(egui::Image::new((*id,egui::Vec2::splat(30.))).corner_radius(5.));
-                                    }else{
-                                        let (r,_)=ui.allocate_exact_size(egui::Vec2::splat(30.),egui::Sense::hover());
-                                        let healing=n[1]>n[0];
-                                        let col=if healing {Color32::from_rgb(35,139,103)}else{Color32::from_rgb(170,64,53)};
-                                        ui.painter().rect_filled(r,5.,col);
-                                        ui.painter().text(r.center(),egui::Align2::CENTER_CENTER,if healing{"+"}else{"↗"},egui::FontId::proportional(21.),Color32::WHITE);
-                                    }
-                                    ui.vertical(|ui|{
-                                        ui.strong(label);
-                                        ui.small(totals(&n));
-                                    });
-                                }).response.on_hover_text(keys.join("\n"));
-                            }
-                            ui.separator();
-                            ui.strong("Цели");
-                            for (tag, n) in &s.targets {
-                                let n = totals(n);
-                                let name = seen
-                                    .units
-                                    .iter()
-                                    .find(|u| u.tag == *tag)
-                                    .and_then(|u| seen.kinds.get(&u.kind))
-                                    .map_or("Цель", String::as_str);
-                                ui.label(format!("{name} #{tag}   {n}"));
-                            }
-                        });
-                        if can_place {
-                            ui.collapsing("Манекены", |ui| {
-                                ui.label("Выберите тип и нажмите на карту");
-                                ui.small(
-                            "Учитываются попадания выбранного игрока. ПКМ завершает расстановку.",
-                        );
-                                let blue = selected.is_none_or(|u| u.player <= 5);
-                                ui.horizontal(|ui| {
-                                    for (label, ally) in [("Противник", false), ("Союзник", true)]
-                                    {
-                                        if ui.button(label).clicked() {
-                                            engine.tactics.placing =
-                                                Some(crate::engine_ui::Aim::Unit {
-                                                    kind: "TargetHeroDummy".into(),
-                                                    player: if blue == ally { 11 } else { 12 },
-                                                });
-                                        }
-                                    }
-                                });
-                                if ui.button("Снизить HP союзных до 20%").clicked()
-                                {
-                                    for u in &targets {
-                                        if (u.player == 11 && blue) || (u.player == 12 && !blue) {
-                                            engine.send(Command::Vitals {
-                                                unit: u.tag,
-                                                life: u.life_max * 0.2,
-                                                energy: u.energy,
-                                            });
-                                        }
-                                    }
-                                }
-                                ui.add(egui::Slider::new(&mut m.reset, 2..=20).text("Пауза, с"));
-                                ui.small("Новая серия с первого попадания после паузы");
-                                ui.separator();
-                                ui.label("Модель цели");
-                                ui.add(egui::Slider::new(&mut m.hp, 500..=30000).text("HP"));
-                                ui.add(egui::Slider::new(&mut m.armor, -25..=75).text("Броня"));
-                                ui.small(
-                            "Оценка остатка HP при постоянной броне. На игровой урон не влияет.",
-                        );
-                                if ui.button("Сбросить серии").clicked() {
-                                    m.dummies.clear();
-                                }
-                            });
-                        }
-                    });
-            });
-        m.open = open;
-        if !open {
-            m.running = false;
-        }
+    for unit in &dummies {
+        over_a_dummy(ui, &m, v, unit.tag, unit.at);
     }
     if toggle {
         m.open = true;
         if m.running {
             m.running = false;
-        } else if let Some(u) = selected {
-            if m.score.seconds() > 0. {
-                m.previous = Some(m.score.clone());
+        } else {
+            if m.now.seconds() > 1.0 {
+                m.before = Some(std::mem::take(&mut m.now));
             }
-            m.score = Score {
-                start: tick,
-                end: tick,
-                ..Default::default()
-            };
+            m.now = Measure { start: tick, end: tick, ..Measure::default() };
+            m.bodies.clear();
+            m.names.clear();
             m.dummies.clear();
-            let kind = seen.kinds.get(&u.kind);
-            m.hero = engine
-                .tactics
-                .hero_of(kind)
-                .or(kind)
-                .cloned()
-                .unwrap_or_default();
-            m.labels.clear();
-            m.tag = u.tag;
-            m.player = u.player;
+            m.cut = false;
             m.running = true;
             drop(combat::meter(true));
         }
     }
     engine.ar.meter = m;
+    taken
+}
+/// Rings under the heroes of the group, where the selection of the replay does not draw them already.
+pub(super) fn rings(engine: &Engine, layer: &mut Layer) {
+    let m = &engine.ar.meter;
+    if !m.open || m.everybody {
+        return;
+    }
+    let drawn = if moment::is_on(engine) { engine.ar.moment.chosen } else { 0 };
+    for player in players(m.group & !drawn) {
+        if let Some(tag) = engine_ui::hero_of_player(engine, player as u8).filter(|tag| engine.seen().units.iter().any(|unit| unit.tag == *tag && unit.alive)) {
+            layer.shapes.push(Shape::new(ring_at(Place::unit(tag, 0.0), 1.35), [0.45, 1.0, 0.55, 1.0]).width(0.10).glow(1.1));
+        }
+    }
+}
+fn over_a_dummy(ui: &egui::Ui, m: &Meter, v: &View, tag: u32, at: [f32; 2]) {
+    let Some(mut pos) = v.at(at) else { return };
+    pos.y -= if v.pose.view().pitch > 1.56 { 30. } else { (v.whole.height() * 0.27).clamp(78., 178.) };
+    if !v.shown.contains(pos) {
+        return;
+    }
+    let mut text = "Манекен".to_owned();
+    if let Some(one) = m.dummies.get(&tag).filter(|one| one.end != 0) {
+        let seconds = one.seconds().max(1.);
+        text = format!("{} урона  ·  {}/с  ·  {} с", number(one.damage), number(one.damage / seconds), tenth(one.seconds()));
+        if one.healing > 0. {
+            text += &format!("\n{} лечения  ·  {}/с", number(one.healing), number(one.healing / seconds));
+        }
+        if m.armor != 0 || m.hp != 5000 {
+            text += &format!("\nОсталось бы здоровья: {}", number((m.hp as f32 - one.damage * (1. - m.armor as f32 / 100.) + one.healing).clamp(0., m.hp as f32)));
+        }
+    }
+    let painter = ui.painter().with_clip_rect(v.shown);
+    let galley = painter.layout_no_wrap(text, FontId::proportional(13.), Color32::WHITE);
+    let rect = Rect::from_center_size(pos, galley.size());
+    painter.rect_filled(rect.expand2(Vec2::new(7., 4.)), 5., Color32::from_black_alpha(212));
+    painter.galley(rect.min, galley, Color32::WHITE);
+}
+
+/// 12 345.
+fn number(value: f32) -> String {
+    let digits = format!("{:.0}", value.max(0.0));
+    let mut out = String::new();
+    for (k, c) in digits.chars().enumerate() {
+        if k > 0 && (digits.len() - k) % 3 == 0 {
+            out.push('\u{202f}');
+        }
+        out.push(c);
+    }
+    out
+}
+fn tenth(value: f32) -> String {
+    format!("{value:.1}").replace('.', ",")
+}
+fn clock(seconds: f32) -> String {
+    format!("{}:{:02}", seconds as u32 / 60, seconds as u32 % 60)
+}
+fn color_of(what: usize) -> Color32 {
+    [Color32::from_rgb(240, 120, 72), Color32::from_rgb(70, 196, 128), Color32::from_rgb(128, 140, 246)][what]
+}
+fn side(p: &Palette, player: u8) -> Color32 {
+    match player {
+        1..=5 => p.team_blue,
+        6..=10 => p.team_red,
+        _ => p.text_tertiary,
+    }
+}
+
+struct Face {
+    player: u8,
+    name: String,
+    nick: Option<String>,
+    picture: Option<egui::TextureId>,
+}
+/// A round face with a ring of its side; without a picture the first letter.
+fn face(painter: &egui::Painter, at: Pos2, radius: f32, one: &Face, ring: Color32, shown: f32) {
+    painter.circle_filled(at, radius, kit::mix(ring, Color32::BLACK, 0.65).gamma_multiply(shown));
+    if let Some(texture) = one.picture {
+        painter.add(egui::epaint::RectShape::filled(Rect::from_center_size(at, Vec2::splat(radius * 2.0)), egui::CornerRadius::same(radius.min(255.0) as u8), Color32::WHITE.gamma_multiply(shown)).with_texture(texture, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0))));
+    } else {
+        painter.text(at, Align2::CENTER_CENTER, one.name.chars().take(1).collect::<String>(), FontId::proportional(radius), Color32::WHITE.gamma_multiply(shown));
+    }
+    painter.circle_stroke(at, radius, Stroke::new(2.0_f32, ring.gamma_multiply(shown)));
+}
+/// How far something that came just now has come, 0 to 1.
+fn birth(ctx: &egui::Context, id: egui::Id) -> f32 {
+    let now = ctx.input(|input| input.time);
+    let born = ctx.data_mut(|data| *data.get_temp_mut_or_insert_with(id.with("born"), || now));
+    let shown = ((now - born) / 0.22).clamp(0.0, 1.0) as f32;
+    if shown < 1.0 {
+        ctx.request_repaint();
+    }
+    shown * (2.0 - shown)
+}
+
+/// A row with a bar that grows, at its place among the others.
+struct Row<'a> {
+    id: egui::Id,
+    title: &'a str,
+    under: String,
+    value: String,
+    rate: String,
+    /// Of the largest row, and of the whole.
+    length: f32,
+    share: f32,
+    color: Color32,
+}
+fn row(ui: &mut egui::Ui, place: Rect, row: &Row, clickable: bool, picture: impl FnOnce(&egui::Painter, Rect, f32)) -> egui::Response {
+    let p = kit::pal(ui);
+    let shown = birth(ui.ctx(), row.id);
+    let response = ui.interact(place, row.id.with("row"), if clickable { Sense::click() } else { Sense::hover() });
+    let painter = ui.painter().clone();
+    let hovered = ui.ctx().animate_bool_with_time(row.id.with("over"), response.hovered(), 0.12);
+    painter.rect_filled(place.shrink2(Vec2::new(0.0, 1.0)), 7.0, p.control_hover.gamma_multiply(hovered * 0.8));
+    let side = place.height() - 10.0;
+    let pic = Rect::from_min_size(place.min + Vec2::splat(5.0), Vec2::splat(side));
+    picture(&painter, pic, shown);
+    let left = pic.right() + 10.0;
+    let right = place.right() - 8.0;
+    let length = ui.ctx().animate_value_with_time(row.id.with("length"), row.length.clamp(0.0, 1.0), 0.28);
+    let track = Rect::from_min_max(Pos2::new(left, place.bottom() - 8.0), Pos2::new(right, place.bottom() - 4.0));
+    painter.rect_filled(track, 2.0, p.control_hover.gamma_multiply(shown));
+    let full = Rect::from_min_size(track.min, Vec2::new((track.width() * length * shown).max(2.0), track.height()));
+    painter.rect_filled(full, 2.0, row.color.gamma_multiply(shown));
+    let text = |color: Color32| color.gamma_multiply(shown);
+    let value = painter.layout_no_wrap(row.value.clone(), FontId::new(14.0, crate::theme::semibold()), text(p.text));
+    let middle = place.top() + 12.0;
+    painter.galley(Pos2::new(right - value.size().x, middle - value.size().y / 2.0), value.clone(), p.text);
+    let share = painter.layout_no_wrap(format!("{}  ·  {:.0} %", row.rate, row.share * 100.0), FontId::proportional(11.5), text(p.text_secondary));
+    painter.galley(Pos2::new(right - share.size().x, middle + 16.0 - share.size().y / 2.0), share.clone(), p.text_secondary);
+    kit::line(&painter, Pos2::new(left, middle), row.title, FontId::new(13.5, crate::theme::semibold()), text(p.text), right - left - value.size().x - 10.0);
+    kit::line(&painter, Pos2::new(left, middle + 16.0), &row.under, FontId::proportional(11.5), text(p.text_tertiary), right - left - share.size().x - 10.0);
+    response
+}
+
+/// The window. Its icons and faces come from the installed game.
+pub fn window(ctx: &egui::Context, app: &mut NativeApp) {
+    if !app.engine.as_ref().is_some_and(|engine| engine.ar.meter.open && engine.stage == crate::engine_view::Stage::Running) {
+        return;
+    }
+    let faces: Vec<Face> = (1..=10u8)
+        .filter_map(|player| {
+            let hero = engine_ui::hero(app, u32::from(player))?;
+            let known = hero_catalog::hero(hero_catalog::index_by_id(&hero.id)).filter(|_| hero_catalog::index_by_id(&hero.id) != 0);
+            let name = known.map_or(hero.name.clone(), |known| known.name.clone());
+            Some(Face { player, name, nick: engine_ui::nick(app, u32::from(player)).filter(|nick| !nick.is_empty()), picture: engine_ui::picture(ctx, app, u32::from(player), false) })
+        })
+        .collect();
+    let Some(engine) = &mut app.engine else { return };
+    let mut m = std::mem::take(&mut engine.ar.meter);
+    let assets = &mut app.runtime_ui_assets;
+    let mut open = true;
+    let right = ctx.content_rect().right() - WIDTH - 50.0;
+    kit::window(icons::CHART_BAR, "Урон и лечение", "combat-meter").open(&mut open).resizable(false).default_width(WIDTH).default_pos(Pos2::new(right, 96.0)).show(ctx, |ui| {
+        ui.set_width(WIDTH);
+        ui.spacing_mut().item_spacing.y = 8.0;
+        head(ui, &mut m);
+        group(ui, engine, &mut m, &faces);
+        numbers(ui, &mut m);
+        let most = (ctx.content_rect().height() - 430.0).clamp(150.0, 430.0);
+        egui::ScrollArea::vertical().id_salt("meter rows").max_height(most).min_scrolled_height(most).auto_shrink([false, true]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            rows(ui, ctx, &mut m, &faces, assets);
+            if engine.sandbox && !crate::engine_room::is_in(engine) {
+                dummies(ui, engine, &mut m);
+            }
+        });
+    });
+    m.open &= open;
+    if !open {
+        m.running = false;
+    }
+    if m.running {
+        ctx.request_repaint();
+    }
+    engine.ar.meter = m;
+}
+/// Start and stop, how long it goes, and what is counted.
+fn head(ui: &mut egui::Ui, m: &mut Meter) {
+    let p = kit::pal(ui);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        let (icon, label) = if m.waits { (icons::X, "Отменить") } else if m.running { (icons::STOP, "Стоп") } else if m.now.seconds() > 0.0 { (icons::ARROW_CLOCKWISE, "Заново") } else { (icons::PLAY, "Начать") };
+        if kit::button(ui, Some(icon), label, !m.running).clicked() {
+            m.request = true;
+        }
+        kit::keycap(ui, "F9");
+        let (dot, _) = ui.allocate_exact_size(Vec2::new(12.0, 32.0), Sense::hover());
+        if m.running {
+            let beat = (ui.input(|input| input.time) * 3.2).sin() as f32 * 0.5 + 0.5;
+            ui.painter().circle_filled(dot.center(), 4.0 + 4.0 * beat, p.danger.gamma_multiply(0.28 * (1.0 - beat)));
+            ui.painter().circle_filled(dot.center(), 4.0, p.danger);
+        } else {
+            ui.painter().circle_filled(dot.center(), 4.0, p.text_tertiary);
+        }
+        let seconds = m.now.seconds();
+        ui.label(kit::semibold(if seconds < 60.0 { format!("{} с", tenth(seconds)) } else { clock(seconds) }, 16.0).color(p.text));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            kit::segmented(ui, "meter-scope", &mut m.only_heroes, &[(false, "Всё", None), (true, "Герои", None)]);
+        });
+    });
+    if m.waits || m.cut && !m.running {
+        ui.label(RichText::new(if m.waits { "Замер начнётся сразу после перемотки" } else { "Перемотка остановила замер. F9 начнёт новый." }).size(12.0).color(p.warning));
+    }
+}
+/// The heroes that are shown, and the plus that adds more.
+fn group(ui: &mut egui::Ui, engine: &mut Engine, m: &mut Meter, faces: &[Face]) {
+    const SIDE: f32 = 54.0;
+    let p = kit::pal(ui);
+    let mut wanted = m.group;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+        for one in faces.iter().filter(|one| m.group >> one.player & 1 == 1) {
+            let (rect, response) = ui.allocate_exact_size(Vec2::new(SIDE, SIDE + 14.0), Sense::click());
+            let id = egui::Id::new(("meter face", one.player));
+            let shown = birth(ui.ctx(), id);
+            let over = ui.rect_contains_pointer(rect);
+            let near = ui.ctx().animate_bool_with_time(id.with("near"), over, 0.12);
+            let dim = if m.alone.is_some_and(|alone| alone != one.player) { 0.38 } else { 1.0 };
+            let at = Pos2::new(rect.center().x, rect.top() + SIDE / 2.0);
+            let painter = ui.painter().clone();
+            if m.alone == Some(one.player) {
+                painter.circle_stroke(at, 26.0, Stroke::new(2.0_f32, p.accent));
+            }
+            face(&painter, at, (20.0 + 1.5 * near) * (0.6 + 0.4 * shown), one, side(&p, one.player), dim * shown);
+            let name = painter.layout_no_wrap(short(&one.name), FontId::proportional(11.0), p.text_secondary.gamma_multiply(dim * shown));
+            painter.with_clip_rect(rect.expand(2.0)).galley(Pos2::new(rect.center().x - (name.size().x / 2.0).min(SIDE / 2.0), rect.bottom() - 14.0), name, p.text_secondary);
+            let cross = Rect::from_center_size(at + Vec2::new(17.0, -17.0), Vec2::splat(18.0));
+            let off = ui.interact(cross, id.with("off"), if over { Sense::click() } else { Sense::hover() });
+            if near > 0.01 {
+                painter.circle_filled(cross.center(), 8.5 * near, if off.hovered() { p.danger } else { p.layer_raised });
+                painter.text(cross.center(), Align2::CENTER_CENTER, icons::X, FontId::proportional(10.5 * near), p.text);
+            }
+            if off.clicked() {
+                wanted &= !(1 << one.player);
+            } else if response.clicked() && !off.hovered() {
+                m.alone = if m.alone == Some(one.player) { None } else { Some(one.player) };
+            }
+            let nick = one.nick.clone().unwrap_or_default();
+            kit::tip(response, &one.name, None, Some(format!("{nick}{}Щелчок: только его умения. Крестик убирает из замера.", if nick.is_empty() { "" } else { "\n" }).as_str()));
+        }
+        let (rect, plus) = ui.allocate_exact_size(Vec2::new(SIDE, SIDE + 14.0), Sense::click());
+        let at = Pos2::new(rect.center().x, rect.top() + SIDE / 2.0);
+        let over = ui.ctx().animate_bool_with_time(plus.id.with("over"), plus.hovered(), 0.12);
+        ui.painter().circle_filled(at, 20.0 + over, kit::mix(p.control, p.accent_soft, over));
+        let circle: Vec<Pos2> = (0..=48).map(|k| at + Vec2::angled(k as f32 / 48.0 * std::f32::consts::TAU) * (20.0 + over)).collect();
+        ui.painter().extend(egui::Shape::dashed_line(&circle, Stroke::new(1.5_f32, kit::mix(p.text_tertiary, p.accent, over)), 5.0, 4.0));
+        ui.painter().text(at, Align2::CENTER_CENTER, icons::PLUS, FontId::proportional(18.0), kit::mix(p.text_secondary, p.accent, over));
+        ui.painter().text(Pos2::new(rect.center().x, rect.bottom() - 7.0), Align2::CENTER_CENTER, "Добавить", FontId::proportional(11.0), p.text_secondary);
+        egui::Popup::menu(&plus).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).width(300.0).show(|ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            for (title, from) in [("Синие", 1u8), ("Красные", 6)] {
+                let of: Vec<&Face> = faces.iter().filter(|one| (from..from + 5).contains(&one.player)).collect();
+                if of.is_empty() {
+                    continue;
+                }
+                let all = of.iter().fold(0u16, |all, one| all | 1 << one.player);
+                ui.horizontal(|ui| {
+                    ui.label(kit::semibold(title, 13.0).color(side(&p, from)));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let has = wanted & all == all;
+                        if ui.add(egui::Button::new(RichText::new(if has { "Убрать всех" } else { "Взять всех" }).size(12.0)).frame(false)).clicked() {
+                            wanted = if has { wanted & !all } else { wanted | all };
+                        }
+                    });
+                });
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    for one in of {
+                        let (rect, response) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::click());
+                        let is = wanted >> one.player & 1 == 1;
+                        let t = ui.ctx().animate_bool_with_time(egui::Id::new(("meter add", one.player)), is, 0.15);
+                        face(ui.painter(), rect.center(), 19.0 + if response.hovered() { 1.5 } else { 0.0 }, one, side(&p, one.player), 0.55 + 0.45 * t.max(if response.hovered() { 0.7 } else { 0.0 }));
+                        if t > 0.01 {
+                            let mark = rect.center() + Vec2::new(15.0, 15.0);
+                            ui.painter().circle_filled(mark, 8.0 * t, p.accent_fill);
+                            ui.painter().text(mark, Align2::CENTER_CENTER, icons::CHECK, FontId::proportional(10.0 * t), p.on_accent);
+                        }
+                        if response.clicked() {
+                            wanted ^= 1 << one.player;
+                        }
+                        kit::tip(response, &one.name, None, one.nick.as_deref());
+                    }
+                });
+            }
+        });
+    });
+    if wanted != m.group {
+        choose(engine, m, wanted);
+    }
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        kit::keycap(ui, "Shift");
+        ui.label(RichText::new("+ левая кнопка мыши по герою на карте: добавить или убрать").size(12.0).color(p.text_tertiary));
+    });
+}
+fn short(name: &str) -> String {
+    if name.chars().count() <= 9 { name.to_owned() } else { name.chars().take(8).chain(['…']).collect() }
+}
+/// Three numbers of the whole group, which choose what the rows below are about, and its course over the last minute.
+fn numbers(ui: &mut egui::Ui, m: &mut Meter) {
+    let p = kit::pal(ui);
+    let shown = m.alone.map_or(m.group, |player| 1 << player);
+    let scope = usize::from(m.only_heroes);
+    let seconds = m.now.seconds().max(1.0 / LOOPS);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let wide = (WIDTH - 16.0) / 3.0;
+        for (what, icon, title) in [(DAMAGE, icons::SWORD, "Урон"), (HEALING, icons::HEART, "Лечение"), (TAKEN, icons::SHIELD, "Получено")] {
+            let (rect, response) = ui.allocate_exact_size(Vec2::new(wide, 74.0), Sense::click());
+            let is = ui.ctx().animate_bool_with_time(egui::Id::new(("meter tile", what)), m.what == what, 0.16);
+            let over = ui.ctx().animate_bool_with_time(egui::Id::new(("meter tile over", what)), response.hovered(), 0.12);
+            let color = color_of(what);
+            let painter = ui.painter();
+            painter.rect(rect, 9.0, kit::mix(kit::mix(p.control, p.control_hover, over), kit::with_alpha(color, 0.20), is), Stroke::new(1.0_f32, kit::mix(p.stroke, color, is * 0.7)), StrokeKind::Inside);
+            let sum = m.now.sum(scope, shown, what);
+            let sum = ui.ctx().animate_value_with_time(egui::Id::new(("meter sum", what)), sum, 0.25);
+            painter.text(rect.min + Vec2::new(10.0, 13.0), Align2::LEFT_CENTER, icon, FontId::proportional(14.0), color);
+            painter.text(rect.min + Vec2::new(29.0, 13.0), Align2::LEFT_CENTER, title, FontId::proportional(12.0), p.text_secondary);
+            painter.text(rect.min + Vec2::new(10.0, 35.0), Align2::LEFT_CENTER, number(sum), FontId::new(20.0, crate::theme::semibold()), p.text);
+            painter.text(rect.min + Vec2::new(10.0, 58.0), Align2::LEFT_CENTER, format!("{}/с", number(sum / seconds)), FontId::proportional(12.5), color);
+            if let Some(before) = m.before.as_ref().filter(|before| before.sum(scope, shown, what) > 0.0) {
+                let was = before.sum(scope, shown, what) / before.seconds().max(1.0);
+                painter.text(Pos2::new(rect.right() - 9.0, rect.top() + 58.0), Align2::RIGHT_CENTER, format!("было {}/с", number(was)), FontId::proportional(11.0), p.text_tertiary);
+            }
+            if response.clicked() {
+                m.what = what;
+            }
+            if what == TAKEN {
+                let absorbed: f32 = players(shown).map(|player| m.now.scores[scope][player].absorbed).sum();
+                kit::tip(response, "Полученный урон", None, Some(&format!("Ещё {} поглотили щиты", number(absorbed))));
+            }
+        }
+    });
+    // the last minute, a second a step, each the mean of three
+    const LONG: usize = 60;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(WIDTH, 44.0), Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 7.0, p.control);
+    let end = m.now.seconds() as usize + 1;
+    let from = end.saturating_sub(LONG);
+    let at = |second: usize| players(shown).map(|player| m.now.scores[scope][player].seconds.get(second).map_or(0.0, |one| one[m.what])).sum::<f32>();
+    let course: Vec<f32> = (from..end).map(|second| (second.saturating_sub(1)..=second + 1).map(at).sum::<f32>() / 3.0).collect();
+    let most = ui.ctx().animate_value_with_time(egui::Id::new("meter most"), course.iter().copied().fold(0.0, f32::max), 0.3);
+    if most > 0.0 && course.len() > 1 {
+        let inside = rect.shrink2(Vec2::new(8.0, 6.0));
+        let color = color_of(m.what);
+        let points: Vec<Pos2> = course.iter().enumerate().map(|(k, value)| Pos2::new(inside.left() + inside.width() * k as f32 / (course.len() - 1) as f32, inside.bottom() - inside.height() * (value / most).clamp(0.0, 1.0))).collect();
+        let mut mesh = egui::Mesh::default();
+        for (k, point) in points.iter().enumerate() {
+            mesh.colored_vertex(*point, color.gamma_multiply(0.42));
+            mesh.colored_vertex(Pos2::new(point.x, inside.bottom()), color.gamma_multiply(0.04));
+            if k > 0 {
+                let n = 2 * k as u32;
+                mesh.add_triangle(n - 2, n - 1, n);
+                mesh.add_triangle(n - 1, n, n + 1);
+            }
+        }
+        painter.add(mesh);
+        painter.add(egui::Shape::line(points, Stroke::new(1.8_f32, color)));
+        painter.text(rect.right_top() + Vec2::new(-8.0, 9.0), Align2::RIGHT_CENTER, format!("пик {}/с", number(most)), FontId::proportional(10.5), p.text_tertiary);
+    } else {
+        painter.text(rect.center(), Align2::CENTER_CENTER, if m.waits { "Ждём конца перемотки" } else if m.running { "Пока без попаданий" } else { "F9 начинает замер" }, FontId::proportional(12.0), p.text_tertiary);
+    }
+}
+fn rows(ui: &mut egui::Ui, ctx: &egui::Context, m: &mut Meter, faces: &[Face], assets: &mut crate::runtime_ui_assets::RuntimeUiAssets) {
+    let p = kit::pal(ui);
+    let scope = usize::from(m.only_heroes);
+    let what = m.what;
+    let color = color_of(what);
+    let seconds = m.now.seconds().max(1.0 / LOOPS);
+    let scores = &m.now.scores[scope];
+    let of = |player: u8| faces.iter().find(|one| one.player == player);
+    let wide = ui.available_width() - 10.0;
+    // one below the other; when the order changes they go to their new places
+    let mut list = |ui: &mut egui::Ui, count: usize, high: f32| ui.allocate_exact_size(Vec2::new(wide, high * count as f32), Sense::hover()).0;
+    let place = |all: Rect, id: egui::Id, k: usize, high: f32| {
+        let y = ctx.animate_value_with_time(id.with("place"), k as f32, 0.25);
+        Rect::from_min_size(all.min + Vec2::new(0.0, y * high), Vec2::new(all.width(), high))
+    };
+
+    if m.group.count_ones() > 1 {
+        let mut heroes: Vec<(u8, f32)> = players(m.group).map(|player| (player as u8, scores[player].sums[what])).collect();
+        heroes.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let (most, whole) = (heroes.iter().map(|one| one.1).fold(1.0, f32::max), heroes.iter().map(|one| one.1).sum::<f32>().max(1.0));
+        ui.label(kit::semibold("Герои", 12.5).color(p.text_secondary));
+        let all = list(ui, heroes.len(), 46.0);
+        for (k, (player, sum)) in heroes.into_iter().enumerate() {
+            let Some(one) = of(player) else { continue };
+            let id = egui::Id::new(("meter hero", player));
+            let told = Row { id, title: &one.name, under: one.nick.clone().unwrap_or_default(), value: number(sum), rate: format!("{}/с", number(sum / seconds)), length: sum / most, share: sum / whole, color: side(&p, player) };
+            let response = row(ui, place(all, id, k, 46.0), &told, true, |painter, rect, shown| face(painter, rect.center(), rect.width() / 2.0, one, side(&p, player), shown));
+            if response.clicked() {
+                m.alone = if m.alone == Some(player) { None } else { Some(player) };
+            }
+        }
+        ui.add_space(4.0);
+    }
+
+    let shown = m.alone.map_or(m.group, |player| 1 << player);
+    let mut lines: BTreeMap<(u8, &'static str), Line> = BTreeMap::new();
+    let mut others: BTreeMap<u8, f32> = BTreeMap::new();
+    for player in players(shown) {
+        for (key, line) in &scores[player].lines[what] {
+            lines.entry(*key).or_default().join(line);
+        }
+        for (other, sum) in &scores[player].others[what] {
+            *others.entry(*other).or_default() += sum;
+        }
+    }
+    let mut lines: Vec<_> = lines.into_iter().collect();
+    lines.sort_by(|a, b| b.1.sum.total_cmp(&a.1.sum).then(a.0.cmp(&b.0)));
+    let whole = lines.iter().map(|line| line.1.sum).sum::<f32>().max(1.0);
+    let most = lines.first().map_or(1.0, |line| line.1.sum).max(1.0);
+    let badges = shown.count_ones() > 1 || what == TAKEN;
+    m.shown_icons = 0;
+    m.shown_rows.clear();
+    if !lines.is_empty() {
+        ui.label(kit::semibold(if what == TAKEN { "От чего" } else { "Умения" }, 12.5).color(p.text_secondary));
+        let all = list(ui, lines.len(), 46.0);
+        for (k, ((player, name), line)) in lines.iter().enumerate() {
+            let id = egui::Id::new(("meter line", what, *player, *name));
+            let texture = line.icon.and_then(|path| assets.texture(ctx, path));
+            m.shown_icons += usize::from(texture.is_some());
+            m.shown_rows.push((*player, name, line.sum, texture.is_some()));
+            let hits = format!("{} {}  ·  сильнейшее {}", line.count, times(line.count), number(line.most));
+            let under = match of(*player).filter(|_| badges) {
+                Some(one) => format!("{}  ·  {hits}", one.name),
+                None => hits,
+            };
+            let told = Row { id, title: name, under, value: number(line.sum), rate: format!("{}/с", number(line.sum / seconds)), length: line.sum / most, share: line.sum / whole, color };
+            let response = row(ui, place(all, id, k, 46.0), &told, false, |painter, rect, shown| {
+                painter.rect_filled(rect, 7.0, kit::mix(color, Color32::BLACK, 0.7).gamma_multiply(shown));
+                match texture {
+                    Some(texture) => {
+                        painter.add(egui::epaint::RectShape::filled(rect, egui::CornerRadius::same(7), Color32::WHITE.gamma_multiply(shown)).with_texture(texture, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0))));
+                    }
+                    None => {
+                        painter.text(rect.center(), Align2::CENTER_CENTER, if what == HEALING { icons::HEART } else { icons::SPARKLE }, FontId::proportional(18.0), color.gamma_multiply(shown));
+                    }
+                }
+                painter.rect_stroke(rect, 7.0, Stroke::new(1.0_f32, p.stroke_strong.gamma_multiply(shown)), StrokeKind::Inside);
+                if let Some(one) = of(*player).filter(|_| badges) {
+                    face(painter, rect.right_bottom() - Vec2::splat(5.0), 9.0, one, side(&p, *player), shown);
+                }
+            });
+            let mean = line.sum / line.count.max(1) as f32;
+            kit::tip(response, name, None, Some(&format!("В среднем {} за раз, сильнейшее {}", number(mean), number(line.most))));
+        }
+    }
+
+    let mut others: Vec<_> = others.into_iter().filter(|one| one.1 > 0.0).collect();
+    others.sort_by(|a, b| b.1.total_cmp(&a.1));
+    if !others.is_empty() {
+        ui.add_space(6.0);
+        ui.label(kit::semibold(["По кому", "Кого лечили", "От кого"][what], 12.5).color(p.text_secondary));
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(6.0);
+            for (player, sum) in others {
+                let name = of(player).map_or("Не герои", |one| one.name.as_str());
+                let text = ui.painter().layout_no_wrap(number(sum), FontId::new(13.0, crate::theme::semibold()), p.text);
+                let (rect, response) = ui.allocate_exact_size(Vec2::new(text.size().x + 46.0, 30.0), Sense::hover());
+                ui.painter().rect_filled(rect, 15.0, if response.hovered() { p.control_hover } else { p.control });
+                let at = Pos2::new(rect.left() + 15.0, rect.center().y);
+                match of(player) {
+                    Some(one) => face(ui.painter(), at, 12.0, one, side(&p, player), 1.0),
+                    None => {
+                        ui.painter().text(at, Align2::CENTER_CENTER, icons::CUBE, FontId::proportional(15.0), p.text_tertiary);
+                    }
+                }
+                ui.painter().galley(Pos2::new(rect.left() + 32.0, rect.center().y - text.size().y / 2.0), text, p.text);
+                kit::tip(response, name, None, (player == 0).then_some("Миньоны, постройки, лагеря и призванные существа"));
+            }
+        });
+    }
+}
+fn times(count: u32) -> &'static str {
+    match (count % 10, count % 100) {
+        (_, 11..=14) => "раз",
+        (2..=4, _) => "раза",
+        _ => "раз",
+    }
+}
+/// The dummies of the sandbox.
+fn dummies(ui: &mut egui::Ui, engine: &mut Engine, m: &mut Meter) {
+    ui.add_space(4.0);
+    ui.collapsing("Манекены", |ui| {
+        ui.label("Выберите тип и нажмите на карту. Правая кнопка заканчивает расстановку.");
+        ui.small("Считаются попадания героев замера");
+        let blue = m.owner <= 5;
+        ui.horizontal(|ui| {
+            for (label, ally) in [("Противник", false), ("Союзник", true)] {
+                if kit::button(ui, Some(icons::PLUS), label, false).clicked() {
+                    engine.tactics.placing = Some(engine_ui::Aim::Unit { kind: "TargetHeroDummy".into(), player: if blue == ally { 11 } else { 12 } });
+                }
+            }
+        });
+        if ui.button("Снизить здоровье союзных до 20 %").clicked() {
+            let seen = engine.seen();
+            for unit in seen.units.iter().filter(|unit| unit.alive && seen.kinds.get(&unit.kind).is_some_and(|kind| kind == "TargetHeroDummy") && unit.player == if blue { 11 } else { 12 }) {
+                engine.send(Command::Vitals { unit: unit.tag, life: unit.life_max * 0.2, energy: unit.energy });
+            }
+        }
+        ui.add(egui::Slider::new(&mut m.reset, 2..=20).text("пауза, с"));
+        ui.small("Новая серия начинается с первого попадания после паузы");
+        ui.add(egui::Slider::new(&mut m.hp, 500..=30000).text("здоровье цели"));
+        ui.add(egui::Slider::new(&mut m.armor, -25..=75).text("броня"));
+        ui.small("Оценка остатка здоровья при постоянной броне. На игровой урон не влияет.");
+        if ui.button("Сбросить серии").clicked() {
+            m.dummies.clear();
+        }
+    });
+}
+
+/// `engine ar meter ...` of TANK_FIELD_AUTOMATION: toggle | close | group PLAYER... | add PLAYER... | remove PLAYER... | alone PLAYER|- | show damage|healing|taken | scope all|heroes
+pub(super) fn automation(engine: &mut Engine, words: &[&str]) -> Result<(), String> {
+    let bits = |words: &[&str]| words.iter().try_fold(0u16, |all, word| word.parse::<u16>().ok().filter(|player| (1..=10).contains(player)).map(|player| all | 1 << player)).ok_or("players go from 1 to 10".to_owned());
+    let mut m = std::mem::take(&mut engine.ar.meter);
+    let done = (|| {
+        match words {
+            ["toggle"] => m.request = true,
+            ["close"] => (m.open, m.running) = (false, false),
+            ["group", who @ ..] => choose(engine, &mut m, bits(who)?),
+            ["add", who @ ..] => { let group = m.group | bits(who)?; choose(engine, &mut m, group) }
+            ["remove", who @ ..] => { let group = m.group & !bits(who)?; choose(engine, &mut m, group) }
+            ["alone", "-"] => m.alone = None,
+            ["alone", player] => m.alone = Some(player.parse().map_err(|_| "a player's number")?),
+            ["show", what] => m.what = ["damage", "healing", "taken"].iter().position(|one| one == what).ok_or("damage, healing or taken")?,
+            ["scope", what] => m.only_heroes = *what == "heroes",
+            _ => return Err(format!("meter: no command {words:?}")),
+        }
+        Ok(())
+    })();
+    engine.ar.meter = m;
+    done
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn hit(player: u8, source: u32, victim: u32, heal: bool, amount: f32, effect: &str) -> combat::Hit {
+        combat::Hit { tick: 32, victim, source, player, heal, amount, absorbed: 5.0, effect: effect.into() }
+    }
+
     #[test]
-    fn russian_effects() {
-        for (id, hero) in [
-            ("ElDruinsMightDamage", "Tyrael"),
-            ("RighteousnessExpirationDamage", "Tyrael"),
-            ("AnduinDivineStarHeal", "Anduin"),
-            ("RegenGlobePickupPercentModifyCreateHealer", ""),
+    fn effects_have_russian_names_and_icons() {
+        for (id, hero, name) in [
+            ("ElDruinsMightDamage", "Tyrael", "Мощь Эл’друина"),
+            ("AnduinDivineStarHeal", "Anduin", "Божественная звезда"),
+            ("JainaFrostboltDamage", "Jaina", "Ледяная стрела"),
+            ("JainaWeaponDamage", "Jaina", "Автоатака"),
+            ("CloudSerpentWeaponDamage", "LiLi", "Облачный змей"),
+            ("RegenGlobePickupPercentModifyCreateHealer", "", "Сфера регенерации"),
         ] {
-            let name = effect_label(id, hero);
-            assert_ne!(name, "Прочий эффект");
-            assert!(name.chars().any(|c| ('А'..='я').contains(&c)));
+            let found = of_effect(id, hero);
+            assert_eq!(found.0.replace('\'', "’"), name, "{id}");
+            assert!(found.1.is_some(), "{id} has no icon");
         }
     }
 
     #[test]
-    fn previous_keeps_damage_and_healing() {
-        let mut score = Score {
-            end: 32,
-            ..Default::default()
-        };
-        for (heal, amount) in [(true, 20.), (false, 60.)] {
-            score.count(
-                &combat::Hit {
-                    tick: 16,
-                    victim: 1,
-                    source: 2,
-                    player: 1,
-                    heal,
-                    amount,
-                    absorbed: 0.,
-                    effect: "AnduinDivineStar".into(),
-                },
-                true,
-                false,
-            );
-        }
-        let old = std::mem::take(&mut score);
-        assert_eq!((old.rate(0), old.rate(2)), (30., 10.));
-        assert_eq!(old.effects["AnduinDivineStar"], [60., 20.]);
-        assert_eq!(score.totals, [0.; 5]);
+    fn every_hero_is_counted_whoever_is_shown() {
+        let bodies = HashMap::from([(101, 1), (106, 6)]);
+        let (mut names, heroes) = (HashMap::new(), std::array::from_fn(|_| String::new()));
+        let mut one = Measure { start: 16, end: 48, ..Measure::default() };
+        one.count(&hit(1, 101, 106, false, 60.0, "JainaFrostboltDamage"), &bodies, &mut names, &heroes);
+        one.count(&hit(1, 101, 900, false, 40.0, "JainaFrostboltDamage"), &bodies, &mut names, &heroes); // a minion
+        one.count(&hit(6, 106, 106, true, 20.0, "AnduinFlashHealHeal"), &bodies, &mut names, &heroes);
+        one.count(&hit(16, 900, 101, false, 7.0, "MinionWeaponDamage"), &bodies, &mut names, &heroes);
+        assert_eq!(one.scores[0][1].sums, [100.0, 0.0, 7.0]);
+        assert_eq!(one.scores[1][1].sums, [60.0, 0.0, 0.0], "between heroes only");
+        assert_eq!(one.scores[0][6].sums, [0.0, 20.0, 60.0]);
+        assert_eq!(one.sum(0, 1 << 1 | 1 << 6, DAMAGE), 100.0);
+        assert_eq!(one.scores[0][1].lines[DAMAGE].values().next().map(|line| (line.count, line.most)), Some((2, 60.0)));
+        assert_eq!(one.scores[0][1].seconds[1][DAMAGE], 100.0);
+        assert_eq!(one.seconds(), 2.0);
+    }
+
+    #[test]
+    fn numbers_are_read_easily() {
+        assert_eq!(number(1234567.4), "1\u{202f}234\u{202f}567");
+        assert_eq!(number(999.0), "999");
+        assert_eq!((times(1), times(3), times(12), times(22)), ("раз", "раза", "раз", "раза"));
     }
 }

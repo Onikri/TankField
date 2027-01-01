@@ -155,7 +155,7 @@ impl RuntimeUiAssets {
         std::thread::spawn(move || {
             // Open CASC on the worker: neither discovery nor decompression may
             // block input handling or hero/ability switching on the UI thread.
-            let storage = crate::scene::open_scene_asset_storage().map(|(_, build, storage)| {
+            let storage = open_ui_storage().map(|(_, build, storage)| {
                 eprintln!("[UI-ASSETS] read-only runtime build={build}");
                 storage
             });
@@ -323,4 +323,33 @@ mod tests {
         assert_eq!(assets.failure("missing.dds"), Some("not installed"));
         assert!(work.try_recv().is_err());
     }
+}
+
+use hots_game_data::CascAssetStorage;
+#[cfg(windows)]
+pub(crate) fn open_ui_storage() -> Result<(std::path::PathBuf, String, CascAssetStorage), String> {
+    let install = hots_game_data::discover_installation().map_err(|error| error.to_string())?;
+    let cache_root = crate::casc_cache_root();
+    let casc = CascAssetStorage::open(install.root(), &install.build().build_key, cache_root)
+        .map_err(|error| error.to_string())?;
+    Ok((
+        install.root().to_path_buf(),
+        install.build().build_key.clone(),
+        casc,
+    ))
+}
+
+#[cfg(not(windows))]
+pub(crate) fn open_ui_storage() -> Result<(std::path::PathBuf, String, CascAssetStorage), String> {
+    #[cfg(target_os = "android")]
+    let casc = {
+        let app = crate::android_app().ok_or("Android application context is unavailable")?;
+        CascAssetStorage::from_android_assets(&app.asset_manager())
+            .map_err(|error| error.to_string())?
+    };
+    #[cfg(not(target_os = "android"))]
+    let casc = CascAssetStorage::from_pack(crate::embedded_assets::android_asset_pack_bytes())
+        .map_err(|error| error.to_string())?;
+    let build_key = casc.catalog().build_key().to_owned();
+    Ok((crate::portable_state_root(), build_key, casc))
 }

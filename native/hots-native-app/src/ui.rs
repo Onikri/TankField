@@ -3,15 +3,13 @@ pub(crate) mod kit;
 
 use crate::{
     save_control_preferences, save_graphics_preferences,
-    scene::{AbilityCommandAvailability, AbilityCommandState},
     theme, CameraMode, NativeApp, PerformancePreset, RenderBackendPreference, Tool, Workspace,
 };
 use eframe::egui::{
     self, Align, Align2, Color32, Frame, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2,
 };
 use egui_phosphor::regular as icons;
-use crate::replay_session::{ReplayList, Stage};
-use hots_replay_core::AbilityTimingStage;
+use crate::replay_session::ReplayList;
 
 pub(crate) const MAPS: &[(&str, &str)] = &[
     ("Вечная битва", "battlefield-of-eternity"),
@@ -40,59 +38,6 @@ pub fn map_index_of(slug: &str) -> Option<usize> {
 }
 
 /// The map shown; a replay's map may be one that the list of battlegrounds lacks.
-fn map_name(app: &NativeApp) -> String {
-    if let Some(title) = app.engine.as_ref().filter(|_| app.engine_draws()).and_then(|engine| engine.map_title()) {
-        return title;
-    }
-    let title = app.replay.as_ref().and_then(|replay| replay.playback.as_ref()).and_then(|playback| playback.map_title.clone());
-    title.unwrap_or_else(|| MAPS[app.selected_map.min(MAPS.len() - 1)].0.to_owned())
-}
-
-pub fn map_count() -> usize {
-    MAPS.len()
-}
-
-pub fn load_hero_portraits(context: &egui::Context) -> Vec<Option<egui::TextureHandle>> {
-    let repo = crate::places::project();
-    let root = repo.join("site/lab/game-assets/draft-portraits");
-    std::iter::once(None)
-        .chain(crate::hero_catalog::heroes().map(|hero| {
-            let name = hero.key.as_str();
-            let image = if let Some(bytes) = crate::embedded_assets::hero_portrait_bytes(name) {
-                image::load_from_memory(bytes).ok()?.to_rgba8()
-            } else {
-                image::open(root.join(format!("{name}.png")))
-                    .ok()?
-                    .to_rgba8()
-            };
-            let size = [image.width() as usize, image.height() as usize];
-            Some(context.load_texture(
-                format!("hero-{name}"),
-                egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()),
-                egui::TextureOptions::LINEAR,
-            ))
-        }))
-        .collect()
-}
-
-pub(crate) fn ability_icon_id(
-    context: &egui::Context,
-    app: &mut NativeApp,
-    relative_path: &str,
-) -> Option<egui::TextureId> {
-    app.runtime_ui_assets.texture(context, relative_path)
-}
-
-pub(crate) fn hud_texture_id(
-    context: &egui::Context,
-    app: &mut NativeApp,
-    key: &'static str,
-) -> Option<egui::TextureId> {
-    let path = crate::runtime_ui_assets::HUD_TEXTURES.iter()
-        .find_map(|(name, path)| (*name == key).then_some(*path))?;
-    app.runtime_ui_assets.texture(context, path)
-}
-
 fn command_card_shape(rect: Rect) -> [Pos2; 8] {
     let at = |x: f32, y: f32| rect.min + Vec2::new(rect.width() * x, rect.height() * y);
     [
@@ -156,46 +101,154 @@ pub(crate) fn paint_command_card_frame(painter: &egui::Painter, texture: Option<
     }
 }
 
-fn native_cast_progress(ui: &mut egui::Ui, app: &mut NativeApp, progress: f32, text: String) {
-    let progress = progress.clamp(0.0, 1.0);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(160.0, 13.0), Sense::hover());
-    let painter = ui.painter_at(rect);
-    if let Some(background) = hud_texture_id(ui.ctx(), app, "cast-background") {
-        painter.image(
-            background,
-            rect,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            Color32::WHITE,
-        );
-    } else {
-        painter.rect_filled(rect, 1.0, Color32::from_rgb(16, 19, 23));
+const PORTRAIT_HEX: [(f32, f32); 6] = [
+    (0.075, 0.5),
+    (0.285, 0.075),
+    (0.715, 0.075),
+    (0.925, 0.5),
+    (0.715, 0.925),
+    (0.285, 0.925),
+];
+
+pub(crate) fn paint_hex_image(painter: &egui::Painter, texture: egui::TextureId, frame: Rect, tint: Color32) {
+    let at = |(x, y): (f32, f32)| frame.min + Vec2::new(frame.width() * x, frame.height() * y);
+    let (min_x, max_x, min_y, max_y) = (0.075, 0.925, 0.075, 0.925);
+    let aspect = (frame.width() * (max_x - min_x)) / (frame.height() * (max_y - min_y));
+    let v_span = (1.0 / aspect).min(1.0);
+    let uv_of = |(x, y): (f32, f32)| {
+        let fx = (x - min_x) / (max_x - min_x);
+        let fy = (y - min_y) / (max_y - min_y);
+        Pos2::new(fx, 0.44 + (fy - 0.5) * v_span)
+    };
+    let mut mesh = egui::Mesh::with_texture(texture);
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: frame.center(),
+        uv: uv_of((0.5, 0.5)),
+        color: tint,
+    });
+    for point in PORTRAIT_HEX {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: at(point),
+            uv: uv_of(point),
+            color: tint,
+        });
     }
-    if progress > 0.0 {
-        let filled = Rect::from_min_max(
-            rect.min + Vec2::splat(2.0),
-            Pos2::new(rect.min.x + rect.width() * progress - 2.0, rect.max.y - 2.0),
+    for index in 0..6_u32 {
+        mesh.indices
+            .extend_from_slice(&[0, index + 1, (index + 1) % 6 + 1]);
+    }
+    painter.add(mesh);
+}
+
+pub(crate) fn hex_points(frame: Rect) -> Vec<Pos2> {
+    PORTRAIT_HEX
+        .iter()
+        .map(|(x, y)| frame.min + Vec2::new(frame.width() * x, frame.height() * y))
+        .collect()
+}
+
+/// Retail-style vital bar: dark track, game texture fill, centred value.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_vital_bar(
+    ui: &egui::Ui,
+    app: &mut NativeApp,
+    rect: Rect,
+    fraction: f32,
+    texture_key: &'static str,
+    tint: Color32,
+    fallback: Color32,
+    text: Option<String>,
+) {
+    let painter = ui.painter_at(rect.expand(2.0));
+    painter.rect(
+        rect,
+        2.0,
+        Color32::from_rgba_premultiplied(6, 7, 10, 230),
+        Stroke::new(1.0, Color32::from_rgba_premultiplied(40, 44, 52, 255)),
+        egui::StrokeKind::Outside,
+    );
+    let fraction = fraction.clamp(0.0, 1.0);
+    if fraction > 0.0 {
+        let fill = Rect::from_min_max(
+            rect.min,
+            Pos2::new(rect.left() + rect.width() * fraction, rect.bottom()),
         );
-        if filled.width() > 0.0 {
-            if let Some(texture) = hud_texture_id(ui.ctx(), app, "cast-fill") {
-                painter.image(
-                    texture,
-                    filled,
-                    Rect::from_min_max(Pos2::ZERO, Pos2::new(progress, 1.0)),
-                    Color32::WHITE,
-                );
-            } else {
-                painter.rect_filled(filled, 0.0, Color32::from_rgb(202, 156, 62));
-            }
+        if let Some(texture) = hud_texture_id(ui.ctx(), app, texture_key) {
+            painter.image(
+                texture,
+                fill,
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(fraction, 1.0)),
+                tint,
+            );
+        } else {
+            painter.rect_filled(fill, 2.0, fallback);
         }
     }
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        text,
-        egui::FontId::proportional(9.0),
-        Color32::WHITE,
-    );
+    if let Some(text) = text {
+        let font = egui::FontId::new((rect.height() * 0.72).clamp(9.0, 12.5), theme::semibold());
+        painter.text(
+            rect.center() + Vec2::new(0.0, 1.0),
+            Align2::CENTER_CENTER,
+            &text,
+            font.clone(),
+            Color32::from_black_alpha(200),
+        );
+        painter.text(rect.center(), Align2::CENTER_CENTER, text, font, Color32::WHITE);
+    }
 }
+
+fn map_name(app: &NativeApp) -> String {
+    if let Some(title) = app.engine.as_ref().filter(|_| app.engine_draws()).and_then(|engine| engine.map_title()) {
+        return title;
+    }
+    MAPS[app.selected_map.min(MAPS.len() - 1)].0.to_owned()
+}
+
+pub fn map_count() -> usize {
+    MAPS.len()
+}
+
+pub fn load_hero_portraits(context: &egui::Context) -> Vec<Option<egui::TextureHandle>> {
+    let repo = crate::places::project();
+    let root = repo.join("site/lab/game-assets/draft-portraits");
+    std::iter::once(None)
+        .chain(crate::hero_catalog::heroes().map(|hero| {
+            let name = hero.key.as_str();
+            let image = if let Some(bytes) = crate::embedded_assets::hero_portrait_bytes(name) {
+                image::load_from_memory(bytes).ok()?.to_rgba8()
+            } else {
+                image::open(root.join(format!("{name}.png")))
+                    .ok()?
+                    .to_rgba8()
+            };
+            let size = [image.width() as usize, image.height() as usize];
+            Some(context.load_texture(
+                format!("hero-{name}"),
+                egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()),
+                egui::TextureOptions::LINEAR,
+            ))
+        }))
+        .collect()
+}
+
+pub(crate) fn ability_icon_id(
+    context: &egui::Context,
+    app: &mut NativeApp,
+    relative_path: &str,
+) -> Option<egui::TextureId> {
+    app.runtime_ui_assets.texture(context, relative_path)
+}
+
+pub(crate) fn hud_texture_id(
+    context: &egui::Context,
+    app: &mut NativeApp,
+    key: &'static str,
+) -> Option<egui::TextureId> {
+    let path = crate::runtime_ui_assets::HUD_TEXTURES.iter()
+        .find_map(|(name, path)| (*name == key).then_some(*path))?;
+    app.runtime_ui_assets.texture(context, path)
+}
+
 
 // ───────────────────────────── chrome state ─────────────────────────────
 // UI-only state lives in egui memory so `NativeApp` keeps its data model.
@@ -203,7 +256,6 @@ fn native_cast_progress(ui: &mut egui::Ui, app: &mut NativeApp, progress: f32, t
 const PALETTE_ID: &str = "tf-command-palette";
 const SHORTCUTS_ID: &str = "tf-shortcuts-open";
 const SETTINGS_SCROLL_ID: &str = "tf-settings-scroll-to";
-const HUD_WIDTH_ID: &str = "tf-hud-content-width";
 
 pub(crate) fn palette_of(app: &NativeApp) -> theme::Palette {
     app.theme.palette()
@@ -251,30 +303,6 @@ const REPLAY_TOOLS: [(Tool, &str, &str, &str); 7] = [
     (Tool::Vision, icons::EYE, "Обзор", "6"),
     (Tool::Erase, icons::ERASER, "Стереть", "7"),
 ];
-
-const LAYERS: [(&str, &str); 8] = [
-    (icons::CASTLE_TURRET, "Строения"),
-    (icons::TREE, "Кусты"),
-    (icons::FLAG, "Кемпы наёмников"),
-    (icons::WAVES, "Волны миньонов"),
-    (icons::CROWN, "Дары Ворона"),
-    (icons::GRID_FOUR, "Координатная сетка"),
-    (icons::BINOCULARS, "Обзор юнитов"),
-    (icons::CROSSHAIR, "Области атаки"),
-];
-
-fn layer_flag(app: &mut NativeApp, index: usize) -> &mut bool {
-    match index {
-        0 => &mut app.show_structures,
-        1 => &mut app.show_bushes,
-        2 => &mut app.show_camps,
-        3 => &mut app.show_waves,
-        4 => &mut app.show_tributes,
-        5 => &mut app.show_grid,
-        6 => &mut app.show_vision,
-        _ => &mut app.show_ranges,
-    }
-}
 
 fn fog_state(app: &NativeApp) -> Option<u8> {
     app.show_game_fog.then_some(app.fog_team)
@@ -336,15 +364,7 @@ fn save_graphics(app: &NativeApp) {
 }
 
 fn roster_hero(app: &NativeApp, blue: bool, slot: usize) -> usize {
-    if app.engine_draws() {
-        return crate::engine_ui::roster(app, slot as u32 + if blue { 1 } else { 6 });
-    }
-    if blue {
-        app.blue_roster[slot]
-    } else {
-        app.red_roster[slot]
-    }
-    .min(crate::hero_catalog::len() - 1)
+    crate::engine_ui::roster(app, slot as u32 + if blue { 1 } else { 6 })
 }
 
 pub(crate) fn hero_name_role(index: usize) -> (&'static str, &'static str) {
@@ -362,11 +382,7 @@ fn slot_name_role(app: &NativeApp, blue: bool, slot: usize) -> (String, &'static
         let name = crate::engine_ui::nick(app, unit_id).map_or_else(|| hero.name.clone(), |nick| format!("{nick} · {}", hero.name));
         return (name, hero.role);
     }
-    let replay = app.replay.as_ref().and_then(|replay| replay.playback.as_ref()).filter(|_| index == 0 && !app.engine_draws());
-    match replay {
-        Some(replay) => (replay.hero_names.get(&unit_id).cloned().unwrap_or_else(|| "Пустой слот".to_owned()), "Нет в каталоге клиента"),
-        None => (name.to_owned(), role),
-    }
+    (name.to_owned(), role)
 }
 
 /// Select a roster slot; `focus` also moves the camera to the hero.
@@ -394,17 +410,6 @@ fn focus_camera_on_unit(app: &mut NativeApp, unit_id: u32) {
     if app.engine_draws() {
         crate::engine_ui::focus(app, unit_id);
         return;
-    }
-    if let Some((pan, moving)) = app.scene.as_ref().and_then(|scene| {
-        scene.hero_snapshot(unit_id).map(|hero| {
-            (
-                scene.camera_pan_for_map_position(hero.position),
-                hero.moving,
-            )
-        })
-    }) {
-        app.camera_pan = pan;
-        app.camera_zoom = app.camera_zoom.min(if moving { 0.36 } else { 0.28 });
     }
 }
 
@@ -511,7 +516,8 @@ pub fn command_bar(context: &egui::Context, app: &mut NativeApp) {
         app.right_panel_open = !app.right_panel_open;
     }
     if talents && app.workspace == Workspace::Tactics && app.selected_unit.is_some() {
-        app.talent_panel_open = !app.talent_panel_open;
+        #[cfg(all(windows, feature = "engine"))]
+        if let Some(engine) = &mut app.engine { engine.box_of_sand.turn_talents(); }
     }
     if app.workspace == Workspace::Replay && !game {
         let choosing = app.engine.as_ref().is_some_and(|engine| engine.is_choosing()); // the digits answer there (ar/choices.rs)
@@ -522,11 +528,11 @@ pub fn command_bar(context: &egui::Context, app: &mut NativeApp) {
                 (0..REPLAY_TOOLS.len()).find(|&n| !choosing && input.consume_key(Modifiers::NONE, DIGITS[n])),
             )
         });
-        if play {
-            app.playing = !app.playing;
-        }
-        if home {
-            app.timeline_seconds = 0.0;
+        #[cfg(all(windows, feature = "engine"))]
+        if let Some(engine) = &mut app.engine {
+            use hots_play::play::live::Command;
+            if play { engine.send(if engine.playing { Command::Pause } else { Command::Play }); }
+            if home { engine.send(Command::Seek(1)); }
         }
         if let Some(index) = tool {
             app.tool = REPLAY_TOOLS[index].0;
@@ -626,7 +632,7 @@ fn navigation_rail(context: &egui::Context, app: &mut NativeApp) {
                 ui.add_space(12.0);
                 for (workspace, icon, tip) in [
                     (Workspace::Tactics, icons::SWORD, "Тактика: управление героями на карте"),
-                    (Workspace::Replay, icons::FILM_STRIP, "Реплей: план и временная шкала"),
+                    (Workspace::Replay, icons::FILM_STRIP, "Открыть список реплеев"),
                     (Workspace::Analysis, icons::CHART_LINE, "Анализ: разбор сыгранного матча"),
                     (Workspace::Scenarios, icons::PUZZLE_PIECE, "Сценарии: тренировочные карты и ситуации"),
                     (Workspace::Team, icons::USERS_THREE, "Команда: общие реплеи, профили игроков, приглашения сыграть"),
@@ -645,6 +651,7 @@ fn navigation_rail(context: &egui::Context, app: &mut NativeApp) {
                     .clicked()
                     {
                         app.workspace = workspace;
+                        app.replay_list_open = workspace == Workspace::Replay;
                     }
                 }
             });
@@ -834,41 +841,6 @@ fn breadcrumb(ui: &mut egui::Ui, app: &mut NativeApp) {
         if kit::tip(button, "Выбрать карту или арену", None, None).clicked() {
             crate::engine_training::open(app);
         }
-        return;
-    }
-    let button = kit::tip(button, "Сменить карту", None, Some("13 полей битвы из установленной игры"));
-    egui::Popup::menu(&button).width(280.0).show(|ui| {
-        kit::menu_heading(ui, "Поле битвы");
-        for (index, map) in MAPS.iter().enumerate() {
-            let current = app.selected_map == index;
-            if kit::menu_item(
-                ui,
-                if current { icons::CHECK } else { "" },
-                map.0,
-                None,
-                true,
-            )
-            .clicked()
-                && (!current || app.replay.is_some())
-            {
-                app.close_replay();
-                app.selected_map = index;
-                app.push_history();
-            }
-        }
-    });
-    if let Some(status) = app.scene_load_status.as_ref() {
-        ui.add_space(6.0);
-        ui.add(egui::Spinner::new().size(14.0).color(p.accent));
-        ui.label(
-            RichText::new(format!(
-                "{} · {:.0}%",
-                status.label,
-                (status.progress * 100.0).clamp(0.0, 100.0)
-            ))
-            .size(12.0)
-            .color(p.text_secondary),
-        );
     }
 }
 
@@ -921,6 +893,7 @@ fn top_bar_actions(context: &egui::Context, ui: &mut egui::Ui, app: &mut NativeA
     egui::Popup::menu(&more).width(250.0).show(|ui| {
         if kit::menu_item(ui, icons::FOLDER_OPEN, "Открыть реплей", None, true).clicked() {
             app.workspace = Workspace::Replay;
+            app.replay_list_open = true;
         }
         kit::tip(
             kit::menu_item(ui, icons::FLOPPY_DISK, "Сохранить план", None, false),
@@ -979,53 +952,11 @@ fn top_bar_actions(context: &egui::Context, ui: &mut egui::Ui, app: &mut NativeA
                 if app.engine_draws() {
                     kit::menu_heading(ui, "Картинка движка");
                     crate::engine_ui::panel_switches(ui, app);
-                } else {
-                kit::menu_heading(ui, "Объекты карты");
-                for index in 0..5 {
-                    let (icon, label) = LAYERS[index];
-                    kit::switch_row(ui, icon, label, layer_flag(app, index));
-                }
-                kit::menu_heading(ui, "Наложения");
-                for index in 5..LAYERS.len() {
-                    let (icon, label) = LAYERS[index];
-                    kit::switch_row(ui, icon, label, layer_flag(app, index));
-                }
                 }
                 kit::menu_heading(ui, "Панели");
                 kit::switch_row(ui, icons::USERS, "Синяя команда", &mut app.left_panel_open);
                 kit::switch_row(ui, icons::USERS, "Красная команда", &mut app.right_panel_open);
-                // the program for other computers has nothing to draw with in its place
-                if crate::engine_ui::IS_BUILT_IN && !crate::places::STANDALONE {
-                    kit::switch_row(ui, icons::GAME_CONTROLLER, "Рисует движок игры", &mut app.engine_shown);
-                }
             });
-        // the engine has its own fog: these switches are of the client's scene
-        if !app.engine_draws() {
-        let mut fog = fog_state(app);
-        if kit::segmented(
-            ui,
-            "fog-segmented",
-            &mut fog,
-            &[
-                (None, "Выкл", None),
-                (Some(hots_replay_core::TEAM_BLUE), "Синие", Some(p.team_blue)),
-                (Some(hots_replay_core::TEAM_RED), "Красные", Some(p.team_red)),
-            ],
-        ) {
-            set_fog(app, fog);
-        }
-        let fog_label = ui.label(
-            RichText::new(format!("{}  Туман", if app.show_game_fog { icons::EYE } else { icons::EYE_SLASH }))
-                .size(13.0)
-                .color(p.text_secondary),
-        );
-        kit::tip(
-            fog_label,
-            "Туман войны",
-            None,
-            Some("Показывает карту так, как её видит выбранная команда."),
-        );
-        }
         bar_separator(ui);
     }
     if edits_a_map(app) {
@@ -1121,7 +1052,6 @@ enum PaletteAction {
     Map(usize),
     Camera(CameraMode),
     Fog(Option<u8>),
-    Layer(usize),
     Panel(bool),
     Hero(bool, usize),
     Talents,
@@ -1214,29 +1144,6 @@ fn palette_entries(app: &NativeApp) -> Vec<PaletteEntry> {
         None,
         PaletteAction::Fog(Some(hots_replay_core::TEAM_RED)),
     );
-    let layer_values = [
-        app.show_structures,
-        app.show_bushes,
-        app.show_camps,
-        app.show_waves,
-        app.show_tributes,
-        app.show_grid,
-        app.show_vision,
-        app.show_ranges,
-    ];
-    for (index, (icon, label)) in LAYERS.iter().enumerate() {
-        push(
-            icon,
-            format!(
-                "{} слой «{}»",
-                if layer_values[index] { "Скрыть" } else { "Показать" },
-                label
-            ),
-            "Слои",
-            None,
-            PaletteAction::Layer(index),
-        );
-    }
     push(
         icons::USERS,
         format!(
@@ -1355,19 +1262,17 @@ fn palette_entries(app: &NativeApp) -> Vec<PaletteEntry> {
 
 fn run_palette_action(context: &egui::Context, app: &mut NativeApp, action: PaletteAction) {
     match action {
-        PaletteAction::Workspace(workspace) => app.workspace = workspace,
+        PaletteAction::Workspace(workspace) => {
+            app.workspace = workspace;
+            app.replay_list_open = workspace == Workspace::Replay;
+        }
         PaletteAction::Map(index) => {
-            if app.selected_map != index {
-                app.selected_map = index;
-                app.push_history();
-            }
+            app.selected_map = index;
+            #[cfg(all(windows, feature = "engine"))]
+            crate::engine_training::begin(app, map_slug(index));
         }
         PaletteAction::Camera(mode) => app.set_camera_mode(mode),
         PaletteAction::Fog(state) => set_fog(app, state),
-        PaletteAction::Layer(index) => {
-            let flag = layer_flag(app, index);
-            *flag = !*flag;
-        }
         PaletteAction::Panel(blue) => {
             if blue {
                 app.left_panel_open = !app.left_panel_open;
@@ -1383,7 +1288,8 @@ fn run_palette_action(context: &egui::Context, app: &mut NativeApp, action: Pale
         }
         PaletteAction::Talents => {
             app.workspace = Workspace::Tactics;
-            app.talent_panel_open = true;
+            #[cfg(all(windows, feature = "engine"))]
+            if let Some(engine) = &mut app.engine { engine.box_of_sand.set_talents(true); }
         }
         PaletteAction::Theme => toggle_theme(context, app),
         PaletteAction::Shortcuts => kit::set_flag(context, egui::Id::new(SHORTCUTS_ID), true),
@@ -1910,44 +1816,9 @@ pub fn settings_workspace(context: &egui::Context, app: &mut NativeApp) {
                         );
                         kit::settings_card(
                             ui,
-                            icons::CPU,
-                            "Графический API",
-                            "Vulkan и DirectX 12 — основные режимы; OpenGL — для совместимости",
-                            |ui| {
-                                egui::ComboBox::from_id_salt("settings_renderer")
-                                    .width(220.0)
-                                    .selected_text(app.render_backend_preference.label())
-                                    .show_ui(ui, |ui| {
-                                        for backend in [
-                                            RenderBackendPreference::Auto,
-                                            RenderBackendPreference::Vulkan,
-                                            RenderBackendPreference::Dx12,
-                                            RenderBackendPreference::Gl,
-                                        ] {
-                                            ui.selectable_value(
-                                                &mut app.render_backend_preference,
-                                                backend,
-                                                backend.label(),
-                                            );
-                                        }
-                                    });
-                            },
-                        );
-                        if app.render_backend_preference != app.applied_backend_preference {
-                            kit::info_bar(
-                                ui,
-                                p.warning,
-                                icons::WARNING,
-                                "Нужен перезапуск",
-                                "Новый графический API включится после перезапуска Tank Field.",
-                            );
-                            ui.add_space(3.0);
-                        }
-                        kit::settings_card(
-                            ui,
                             icons::MONITOR,
                             "Активный рендерер",
-                            "Бэкенд wgpu, выбранный при запуске",
+                            "Вывод кадров движка HotS",
                             |ui| {
                                 ui.label(RichText::new(&app.active_render_backend).color(p.text_secondary));
                             },
@@ -2364,14 +2235,9 @@ fn hero_row(ui: &mut egui::Ui, app: &mut NativeApp, blue: bool, slot: usize) {
         1.5,
         accent,
     );
-    // Live health under the banner when the hero exists in the scene.
+    // Live health under the hero banner.
     let unit_id = if blue { slot as u32 + 1 } else { slot as u32 + 6 };
-    let life = app
-        .scene
-        .as_ref()
-        .and_then(|scene| scene.hero_snapshot(unit_id))
-        .and_then(|hero| hero.life);
-    let life = if app.engine_draws() { crate::engine_ui::life(app, unit_id) } else { life };
+    let life = crate::engine_ui::life(app, unit_id);
     if let Some([current, maximum]) = life {
         let fraction = if maximum > 0.0 {
             (current / maximum).clamp(0.0, 1.0)
@@ -2446,27 +2312,11 @@ fn hero_row(ui: &mut egui::Ui, app: &mut NativeApp, blue: bool, slot: usize) {
     } else if row.clicked() {
         select_slot(app, blue, slot, false);
     }
-    // Swap control appears on hover / selection, or while this slot loads.
-    let loading = app.hero_swap_slot == Some((blue, slot)) && app.scene_load_status.is_some();
     let swap_rect = Rect::from_center_size(
         Pos2::new(rect.right() - 20.0 - switches, rect.center().y),
         Vec2::splat(30.0),
     );
-    if loading {
-        ui.put(
-            swap_rect,
-            egui::Spinner::new().size(16.0).color(p.accent),
-        );
-        return;
-    }
-    // a replay's heroes are what they were in the match
-    if app.engine_draws() {
-        if !crate::engine_ui::may_pick(app) {
-            return;
-        }
-    } else if app.replay.as_ref().is_some_and(|replay| replay.playback.is_some()) {
-        return;
-    }
+    if !crate::engine_ui::may_pick(app) { return; }
     if !buttons_seen {
         return;
     }
@@ -2620,17 +2470,6 @@ fn hero_row(ui: &mut egui::Ui, app: &mut NativeApp, blue: bool, slot: usize) {
             if index != previous_hero {
                 crate::engine_ui::pick_hero(app, unit_id, index);
             }
-        } else if index != previous_hero {
-            if blue {
-                app.blue_roster[slot] = index;
-            } else {
-                app.red_roster[slot] = index;
-            }
-            // HeroMods carry the selected hero's CUnit/CActor/CModel and gameplay
-            // overlays. Mark the scene stale so the next background load resolves
-            // the newly selected retail package instead of leaving the old model.
-            app.scene_requested_map = None;
-            app.hero_swap_slot = Some((blue, slot));
         }
         select_slot(app, blue, slot, false);
     }
@@ -2640,9 +2479,8 @@ fn hero_row(ui: &mut egui::Ui, app: &mut NativeApp, blue: bool, slot: usize) {
 
 pub fn timeline(context: &egui::Context, app: &mut NativeApp) {
     let p = palette_of(app);
-    let tactics = app.workspace == Workspace::Tactics;
     egui::TopBottomPanel::bottom("timeline")
-        .exact_height(if app.engine_draws() { crate::engine_ui::console_height(app) } else if tactics { tactical_hud_height(app) } else { 104.0 })
+        .exact_height(crate::engine_ui::console_height(app))
         .show_separator_line(false)
         .frame(
             Frame::new()
@@ -2650,24 +2488,14 @@ pub fn timeline(context: &egui::Context, app: &mut NativeApp) {
                 .inner_margin(egui::Margin { left: 6, right: 6, top: 0, bottom: 8 }),
         )
         .show(context, |ui| {
-            if app.engine_draws() {
-                crate::engine_ui::console(ui, app);
-            } else if tactics {
-                tactical_console(ui, app);
-            } else {
-                replay_transport(ui, app);
-            }
+            crate::engine_ui::console(ui, app);
         });
-    if tactics && app.talent_panel_open && !app.engine_draws() {
-        tactical_talent_window(context, app);
-    }
     replay_list(context, app);
 }
 
 /// The list of replays, as long as it is wanted.
 pub(crate) fn replay_list(context: &egui::Context, app: &mut NativeApp) {
-    let wanted = if app.engine_draws() { app.replay_list_open } else { app.workspace == Workspace::Replay && (app.replay_list_open || app.replay.is_none()) };
-    if wanted {
+    if app.replay_list_open {
         replay_list_window(context, app);
     }
 }
@@ -2694,7 +2522,7 @@ fn replay_list_window(context: &egui::Context, app: &mut NativeApp) {
                 RichText::new(if list.is_reading() {
                     "Читаю список…".to_owned()
                 } else {
-                    format!("{playable} из {} записаны той же сборкой, что и движок клиента", list.entries.len())
+                    format!("Доступно реплеев: {playable} из {}", list.entries.len())
                 })
                 .size(12.0)
                 .color(p.text_secondary),
@@ -2718,7 +2546,7 @@ fn replay_list_window(context: &egui::Context, app: &mut NativeApp) {
                 for entry in &entries[rows] {
                     let minutes = entry.loops / 16 / 60;
                     let seconds = entry.loops / 16 % 60;
-                    let detail = format!("{minutes}:{seconds:02}{}", if entry.computed { "  рассчитан" } else { "" });
+                    let detail = format!("{minutes}:{seconds:02}");
                     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
                     if response.hovered() {
                         ui.painter().rect_filled(rect, 5.0, p.control_hover);
@@ -2756,1648 +2584,10 @@ fn replay_list_window(context: &egui::Context, app: &mut NativeApp) {
     if begin {
         crate::engine_ui::open_start(app);
         app.replay_list_open = false;
-    } else if let Some(path) = chosen.as_ref().filter(|_| app.engine_draws()) {
-        // the tactics workspace plays on the map of the replay with one's own orders, the other one shows the match
-        crate::engine_ui::open(app, std::path::Path::new(path));
-        app.replay_list_open = false;
     } else if let Some(path) = chosen {
         app.open_replay(&path);
     } else if !open {
         app.replay_list_open = false;
-        if app.replay.is_none() && !app.engine_draws() {
-            app.workspace = Workspace::Tactics;
-        }
-    }
-}
-
-fn replay_transport(ui: &mut egui::Ui, app: &mut NativeApp) {
-    let p = palette_of(app);
-    kit::layer_frame(&p)
-        .inner_margin(egui::Margin::symmetric(14, 10))
-        .show(ui, |ui| {
-            ui.set_min_size(ui.available_size());
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let (play_rect, play) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
-                let hover = ui.ctx().animate_bool_with_time(
-                    play.id.with("hover"),
-                    play.hovered(),
-                    0.12,
-                );
-                ui.painter().circle_filled(
-                    play_rect.center(),
-                    18.0,
-                    kit::mix(p.accent_fill, Color32::WHITE, hover * 0.12),
-                );
-                ui.painter().text(
-                    play_rect.center(),
-                    Align2::CENTER_CENTER,
-                    if app.playing { icons::PAUSE } else { icons::PLAY },
-                    egui::FontId::proportional(17.0),
-                    p.on_accent,
-                );
-                if kit::tip(
-                    play,
-                    if app.playing { "Пауза" } else { "Воспроизвести" },
-                    Some("Пробел"),
-                    None,
-                )
-                .clicked()
-                {
-                    app.playing = !app.playing;
-                }
-                if kit::icon_button(ui, icons::SKIP_BACK, false, true, "В начало", Some("Home"))
-                    .clicked()
-                {
-                    app.timeline_seconds = 0.0;
-                }
-                ui.add_space(4.0);
-                ui.label(kit::semibold(format_time(app.timeline_seconds), 16.0).color(p.text));
-                ui.label(
-                    RichText::new(format!("/ {}", format_time(app.timeline_duration)))
-                        .size(14.0)
-                        .color(p.text_tertiary),
-                );
-                ui.add_space(10.0);
-                let mut speed = app.playback_speed;
-                if kit::segmented(
-                    ui,
-                    "playback-speed",
-                    &mut speed,
-                    &[
-                        (0.25, "¼×", None),
-                        (0.5, "½×", None),
-                        (1.0, "1×", None),
-                        (2.0, "2×", None),
-                        (4.0, "4×", None),
-                    ],
-                ) {
-                    app.playback_speed = speed;
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 12.0;
-                    if kit::button(ui, Some(icons::FOLDER_OPEN), "Открыть реплей", app.replay.is_none()).clicked() {
-                        app.replay_list_open = true;
-                    }
-                    if let Some(replay) = &app.replay {
-                        let percent = 100 * replay.computed() / replay.loops.max(1);
-                        let (text, color) = match replay.stage {
-                            Stage::Opening => ("Движок открывает реплей…".to_owned(), p.text_secondary),
-                            Stage::Playing => (format!("Рассчитано {percent}%"), p.text_secondary),
-                            Stage::Done => ("Матч рассчитан полностью".to_owned(), p.text_tertiary),
-                            Stage::Failed => ("Не удалось открыть реплей".to_owned(), p.team_red),
-                        };
-                        let label = ui.label(RichText::new(text).size(12.0).color(color));
-                        if let Some(error) = &replay.error {
-                            label.on_hover_text(error);
-                        }
-                    }
-                });
-            });
-            ui.add_space(6.0);
-            timeline_scrubber(ui, app);
-        });
-}
-
-fn timeline_scrubber(ui: &mut egui::Ui, app: &mut NativeApp) {
-    let p = palette_of(app);
-    let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::click_and_drag());
-    let track = Rect::from_center_size(rect.center(), Vec2::new(rect.width() - 16.0, 6.0));
-    let duration = app.timeline_duration.max(0.001);
-    if response.is_pointer_button_down_on() || response.dragged() {
-        if let Some(pointer) = response.interact_pointer_pos() {
-            let fraction = ((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0);
-            app.timeline_seconds = fraction * duration;
-        }
-    }
-    let painter = ui.painter();
-    painter.rect_filled(track, 3.0, p.control_hover);
-    if let Some(replay) = &app.replay {
-        let computed = replay.computed() as f32 / replay.loops.max(1) as f32;
-        let end = track.left() + track.width() * computed.clamp(0.0, 1.0);
-        painter.rect_filled(Rect::from_min_max(track.min, Pos2::new(end, track.max.y)), 3.0, p.text_tertiary);
-    }
-    let fraction = (app.timeline_seconds / duration).clamp(0.0, 1.0);
-    let x = track.left() + track.width() * fraction;
-    painter.rect_filled(
-        Rect::from_min_max(track.min, Pos2::new(x, track.max.y)),
-        3.0,
-        p.accent,
-    );
-    let hover = ui
-        .ctx()
-        .animate_bool_with_time(response.id.with("hover"), response.hovered() || response.dragged(), 0.12);
-    painter.circle(
-        Pos2::new(x, track.center().y),
-        6.0 + 2.0 * hover,
-        Color32::WHITE,
-        Stroke::new(2.0, p.accent),
-    );
-    if let Some(pointer) = response.hover_pos() {
-        let fraction = ((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0);
-        response.on_hover_text_at_pointer(format_time(fraction * duration));
-    }
-}
-
-fn tactical_hud_height(app: &NativeApp) -> f32 {
-    // Measured component budget of the retail-style console: hex portrait,
-    // vitals and the command card. Cast progress and targeting are shown as
-    // viewport overlays, so only the secondary resource row changes height.
-    let snapshot = app.scene.as_ref().and_then(|scene| {
-        app.selected_gameplay_unit_id()
-            .and_then(|unit_id| scene.hero_snapshot(unit_id))
-    });
-    tactical_hud_height_for_rows(
-        snapshot
-            .as_ref()
-            .is_some_and(|hero| hero.resource.is_some()),
-        snapshot
-            .as_ref()
-            .and_then(|hero| hero.active_ability.as_ref())
-            .is_some_and(|active| active.show_progress),
-        app.pending_ability.is_some(),
-    )
-}
-
-fn tactical_hud_height_for_rows(
-    has_secondary_resource: bool,
-    has_cast_progress: bool,
-    has_targeting_status: bool,
-) -> f32 {
-    const BASE_HEIGHT: f32 = 150.0;
-    const SECONDARY_RESOURCE_HEIGHT: f32 = 17.0;
-    // Cast progress and targeting live above the console, over the scene.
-    const CAST_PROGRESS_HEIGHT: f32 = 0.0;
-    const TARGETING_STATUS_HEIGHT: f32 = 0.0;
-
-    BASE_HEIGHT
-        + if has_secondary_resource {
-            SECONDARY_RESOURCE_HEIGHT
-        } else {
-            0.0
-        }
-        + if has_cast_progress {
-            CAST_PROGRESS_HEIGHT
-        } else {
-            0.0
-        }
-        + if has_targeting_status {
-            TARGETING_STATUS_HEIGHT
-        } else {
-            0.0
-        }
-}
-
-#[cfg(test)]
-mod tactical_hud_layout_tests {
-    use eframe::egui;
-    use super::{command_card_progress_rect, tactical_hud_height_for_rows};
-
-    #[test]
-    fn optional_runtime_rows_reserve_independent_vertical_space() {
-        assert_eq!(tactical_hud_height_for_rows(false, false, false), 150.0);
-        assert_eq!(tactical_hud_height_for_rows(true, false, false), 167.0);
-        // Cast progress and targeting are viewport overlays now.
-        assert_eq!(tactical_hud_height_for_rows(false, true, false), 150.0);
-        assert_eq!(tactical_hud_height_for_rows(false, false, true), 150.0);
-        assert_eq!(tactical_hud_height_for_rows(true, true, true), 167.0);
-    }
-
-    #[test]
-    fn command_progress_does_not_cover_icon_or_cost_at_any_supported_size() {
-        for side in [34.0, 42.0, 58.0] {
-            let icon = egui::Rect::from_min_size(egui::pos2(13.0, 27.0), egui::Vec2::splat(side));
-            let track = command_card_progress_rect(icon);
-            let allocation = egui::Rect::from_min_size(icon.min, egui::vec2(side, side + 6.0));
-            assert!(!icon.intersects(track));
-            assert!(allocation.contains_rect(track));
-            assert!(track.width() > 0.0);
-        }
-    }
-}
-
-fn command_card_progress_rect(icon: Rect) -> Rect {
-    // The resource cost occupies the bottom of the icon. Progress has its own
-    // reserved strip below the card, including at the smallest supported size.
-    let inset = icon.width() * 10.0 / 58.0;
-    Rect::from_min_max(
-        Pos2::new(icon.left() + inset, icon.bottom() + 2.0),
-        Pos2::new(icon.right() - inset, icon.bottom() + 5.0),
-    )
-}
-
-/// Hexagon inside the retail portrait frame, as fractions of the frame rect.
-const PORTRAIT_HEX: [(f32, f32); 6] = [
-    (0.075, 0.5),
-    (0.285, 0.075),
-    (0.715, 0.075),
-    (0.925, 0.5),
-    (0.715, 0.925),
-    (0.285, 0.925),
-];
-
-pub(crate) fn paint_hex_image(painter: &egui::Painter, texture: egui::TextureId, frame: Rect, tint: Color32) {
-    let at = |(x, y): (f32, f32)| frame.min + Vec2::new(frame.width() * x, frame.height() * y);
-    let (min_x, max_x, min_y, max_y) = (0.075, 0.925, 0.075, 0.925);
-    let aspect = (frame.width() * (max_x - min_x)) / (frame.height() * (max_y - min_y));
-    let v_span = (1.0 / aspect).min(1.0);
-    let uv_of = |(x, y): (f32, f32)| {
-        let fx = (x - min_x) / (max_x - min_x);
-        let fy = (y - min_y) / (max_y - min_y);
-        Pos2::new(fx, 0.44 + (fy - 0.5) * v_span)
-    };
-    let mut mesh = egui::Mesh::with_texture(texture);
-    mesh.vertices.push(egui::epaint::Vertex {
-        pos: frame.center(),
-        uv: uv_of((0.5, 0.5)),
-        color: tint,
-    });
-    for point in PORTRAIT_HEX {
-        mesh.vertices.push(egui::epaint::Vertex {
-            pos: at(point),
-            uv: uv_of(point),
-            color: tint,
-        });
-    }
-    for index in 0..6_u32 {
-        mesh.indices
-            .extend_from_slice(&[0, index + 1, (index + 1) % 6 + 1]);
-    }
-    painter.add(mesh);
-}
-
-pub(crate) fn hex_points(frame: Rect) -> Vec<Pos2> {
-    PORTRAIT_HEX
-        .iter()
-        .map(|(x, y)| frame.min + Vec2::new(frame.width() * x, frame.height() * y))
-        .collect()
-}
-
-/// Retail-style vital bar: dark track, game texture fill, centred value.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn paint_vital_bar(
-    ui: &egui::Ui,
-    app: &mut NativeApp,
-    rect: Rect,
-    fraction: f32,
-    texture_key: &'static str,
-    tint: Color32,
-    fallback: Color32,
-    text: Option<String>,
-) {
-    let painter = ui.painter_at(rect.expand(2.0));
-    painter.rect(
-        rect,
-        2.0,
-        Color32::from_rgba_premultiplied(6, 7, 10, 230),
-        Stroke::new(1.0, Color32::from_rgba_premultiplied(40, 44, 52, 255)),
-        egui::StrokeKind::Outside,
-    );
-    let fraction = fraction.clamp(0.0, 1.0);
-    if fraction > 0.0 {
-        let fill = Rect::from_min_max(
-            rect.min,
-            Pos2::new(rect.left() + rect.width() * fraction, rect.bottom()),
-        );
-        if let Some(texture) = hud_texture_id(ui.ctx(), app, texture_key) {
-            painter.image(
-                texture,
-                fill,
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(fraction, 1.0)),
-                tint,
-            );
-        } else {
-            painter.rect_filled(fill, 2.0, fallback);
-        }
-    }
-    if let Some(text) = text {
-        let font = egui::FontId::new((rect.height() * 0.72).clamp(9.0, 12.5), theme::semibold());
-        painter.text(
-            rect.center() + Vec2::new(0.0, 1.0),
-            Align2::CENTER_CENTER,
-            &text,
-            font.clone(),
-            Color32::from_black_alpha(200),
-        );
-        painter.text(rect.center(), Align2::CENTER_CENTER, text, font, Color32::WHITE);
-    }
-}
-
-fn resource_tint(name: &str) -> (Color32, Color32) {
-    let name = name.to_lowercase();
-    if name.contains("energ") || name.contains("энерг") {
-        (Color32::from_rgb(255, 214, 90), Color32::from_rgb(222, 180, 50))
-    } else if name.contains("fury") || name.contains("ярост") || name.contains("rage") {
-        (Color32::from_rgb(255, 120, 100), Color32::from_rgb(205, 64, 52))
-    } else if name.contains("brew") || name.contains("хмел") {
-        (Color32::from_rgb(255, 170, 80), Color32::from_rgb(220, 130, 40))
-    } else {
-        (Color32::WHITE, Color32::from_rgb(57, 132, 218))
-    }
-}
-
-/// Bottom console in the retail layout: hex portrait with level, vitals,
-/// command card and talent button — all drawn with the game's own HUD art.
-fn tactical_console(ui: &mut egui::Ui, app: &mut NativeApp) {
-    let p = palette_of(app);
-    let full = ui.max_rect();
-    ui.painter().rect(
-        full,
-        8.0,
-        p.layer,
-        Stroke::new(1.0, p.stroke),
-        egui::StrokeKind::Inside,
-    );
-    let Some((blue, slot)) = app.selected_unit else {
-        ui.scope_builder(egui::UiBuilder::new().max_rect(full), |ui| {
-            ui.with_layout(Layout::centered_and_justified(egui::Direction::TopDown), |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(full.height() / 2.0 - 34.0);
-                    ui.label(RichText::new(icons::USER_FOCUS).size(24.0).color(p.text_tertiary));
-                    ui.label(kit::semibold("Выберите героя", 15.0).color(p.text));
-                    ui.label(
-                        RichText::new(
-                            "Щёлкните героя на карте или в панели команды — здесь появятся его способности и таланты.",
-                        )
-                        .size(12.5)
-                        .color(p.text_secondary),
-                    );
-                });
-            });
-        });
-        return;
-    };
-    let hero_index = roster_hero(app, blue, slot);
-    let (name, role) = hero_name_role(hero_index);
-    let accent = team_color(&p, blue);
-    let snapshot = app.scene.as_ref().and_then(|scene| {
-        app.selected_gameplay_unit_id()
-            .and_then(|id| scene.hero_snapshot(id))
-    });
-    let level = app
-        .selected_gameplay_unit_id()
-        .map(|unit_id| app.hero_levels[(unit_id.saturating_sub(1) as usize).min(9)])
-        .unwrap_or(1);
-
-    let hints_width = if full.width() > 1120.0 { 250.0 } else { 0.0 };
-    let width_id = egui::Id::new(HUD_WIDTH_ID);
-    let previous_width = ui
-        .ctx()
-        .data(|data| data.get_temp::<f32>(width_id))
-        .unwrap_or(640.0);
-    let left_pad = ((full.width() - hints_width - previous_width) / 2.0).max(14.0);
-    // Command-card budget from the full console width (not the remaining row,
-    // which shrinks while the console re-centres).
-    ui.ctx().data_mut(|data| {
-        data.insert_temp(
-            egui::Id::new("tf-hud-card-budget"),
-            full.width() - hints_width - 118.0 - 10.0 - 80.0 - 40.0,
-        )
-    });
-    let art_slot = ui.painter().add(egui::Shape::Noop);
-    let mut column_rect = Rect::NOTHING;
-    let content = ui
-        .scope_builder(egui::UiBuilder::new().max_rect(full.shrink2(Vec2::new(0.0, 8.0))), |ui| {
-            ui.horizontal(|ui| {
-                ui.add_space(left_pad);
-                let start = ui.cursor().left();
-                // Portrait: retail hex frame around the hero art; click = camera.
-                let (portrait, portrait_response) =
-                    ui.allocate_exact_size(Vec2::new(118.0, 105.0), Sense::click());
-                let painter = ui.painter();
-                painter.add(egui::Shape::convex_polygon(
-                    hex_points(portrait),
-                    Color32::from_rgb(10, 12, 16),
-                    Stroke::NONE,
-                ));
-                if let Some(texture) = app.hero_portraits.get(hero_index).and_then(Option::as_ref) {
-                    paint_hex_image(painter, texture.id(), portrait, Color32::WHITE);
-                }
-                let frame_key = if portrait_response.hovered() {
-                    "portrait-frame-hover"
-                } else {
-                    "portrait-frame"
-                };
-                if let Some(frame) = hud_texture_id(ui.ctx(), app, frame_key) {
-                    ui.painter().image(
-                        frame,
-                        portrait,
-                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                        Color32::WHITE,
-                    );
-                } else {
-                    ui.painter().add(egui::Shape::closed_line(
-                        hex_points(portrait),
-                        Stroke::new(3.0, accent),
-                    ));
-                }
-                let plate = Rect::from_center_size(
-                    Pos2::new(portrait.center().x, portrait.bottom() - 6.0),
-                    Vec2::new(34.0, 19.0),
-                );
-                ui.painter().rect(
-                    plate,
-                    4.0,
-                    Color32::from_rgba_premultiplied(8, 10, 14, 235),
-                    Stroke::new(1.0, p.gold),
-                    egui::StrokeKind::Inside,
-                );
-                ui.painter().text(
-                    plate.center(),
-                    Align2::CENTER_CENTER,
-                    level.to_string(),
-                    egui::FontId::new(12.5, theme::semibold()),
-                    Color32::from_rgb(250, 232, 180),
-                );
-                if kit::tip(
-                    portrait_response,
-                    name,
-                    Some("Пробел"),
-                    Some("Щелчок — камера к герою."),
-                )
-                .clicked()
-                {
-                    if let Some(unit_id) = app.selected_gameplay_unit_id() {
-                        focus_camera_on_unit(app, unit_id);
-                    }
-                }
-                ui.add_space(10.0);
-                let column = ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 5.0;
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        ui.label(kit::semibold(name, 16.0).color(p.text));
-                        let status = snapshot
-                            .as_ref()
-                            .map(|hero| {
-                                format!(
-                                    "{role} · {} · обзор {:.0}",
-                                    if hero.moving { "движется" } else { "ожидает" },
-                                    hero.sight
-                                )
-                            })
-                            .unwrap_or_else(|| role.to_owned());
-                        ui.label(RichText::new(status).size(12.0).color(p.text_secondary));
-                        let failures = app
-                            .scene
-                            .as_ref()
-                            .zip(app.selected_gameplay_unit_id())
-                            .map(|(scene, unit_id)| scene.combat_numeric_failures(unit_id))
-                            .unwrap_or_default();
-                        if !failures.is_empty() {
-                            ui.label(RichText::new(icons::WARNING).color(p.warning))
-                                .on_hover_ui(|ui| {
-                                    ui.set_max_width(420.0);
-                                    ui.label(kit::semibold("Часть расчётов не поддерживается", 13.5));
-                                    ui.label("Эффект пропущен; результат боя может отличаться от игры.");
-                                    for failure in failures {
-                                        ui.label(RichText::new(failure).small().monospace());
-                                    }
-                                });
-                        }
-                    });
-                    let bar_width = 330.0;
-                    if let Some([current, maximum]) = snapshot.as_ref().and_then(|hero| hero.life) {
-                        let (rect, _) = ui.allocate_exact_size(Vec2::new(bar_width, 17.0), Sense::hover());
-                        paint_vital_bar(
-                            ui,
-                            app,
-                            rect,
-                            if maximum > 0.0 { current / maximum } else { 0.0 },
-                            "bar-health",
-                            Color32::WHITE,
-                            Color32::from_rgb(59, 172, 87),
-                            Some(format!("{current:.0} / {maximum:.0}")),
-                        );
-                    }
-                    if let Some(hero) = snapshot.as_ref() {
-                        if let (Some(resource), Some([current, maximum])) =
-                            (hero.resource_name.as_deref(), hero.resource)
-                        {
-                            let (tint, fallback) = resource_tint(resource);
-                            let (rect, response) =
-                                ui.allocate_exact_size(Vec2::new(bar_width, 12.0), Sense::hover());
-                            paint_vital_bar(
-                                ui,
-                                app,
-                                rect,
-                                if maximum > 0.0 { current / maximum } else { 0.0 },
-                                if tint == Color32::WHITE { "bar-mana" } else { "bar-resource" },
-                                tint,
-                                fallback,
-                                Some(format!("{current:.0} / {maximum:.0}")),
-                            );
-                            response.on_hover_text(format!("{resource}: {current:.0} / {maximum:.0}"));
-                        }
-                    }
-                    ui.add_space(2.0);
-                    tactical_ability_bar(ui, app);
-                });
-                column_rect = column.response.rect;
-                ui.cursor().left() - start
-            })
-            .inner
-        })
-        .inner;
-    ui.ctx().data_mut(|data| data.insert_temp(width_id, content));
-    // Retail art bar behind the command card.
-    if column_rect.is_positive() {
-        if let Some(texture) = hud_texture_id(ui.ctx(), app, "artbar-fill") {
-            let art = Rect::from_min_max(
-                Pos2::new(column_rect.left() - 70.0, column_rect.bottom() - 70.0),
-                Pos2::new(column_rect.right() + 26.0, column_rect.bottom() + 6.0),
-            );
-            let cap = (art.height() * 1.25).min(art.width() / 3.0);
-            let uv_cap = 100.0 / 800.0;
-            let slices = [
-                (
-                    Rect::from_min_max(art.min, Pos2::new(art.left() + cap, art.bottom())),
-                    Rect::from_min_max(Pos2::ZERO, Pos2::new(uv_cap, 1.0)),
-                ),
-                (
-                    Rect::from_min_max(
-                        Pos2::new(art.left() + cap, art.top()),
-                        Pos2::new(art.right() - cap, art.bottom()),
-                    ),
-                    Rect::from_min_max(Pos2::new(uv_cap, 0.0), Pos2::new(1.0 - uv_cap, 1.0)),
-                ),
-                (
-                    Rect::from_min_max(Pos2::new(art.right() - cap, art.top()), art.max),
-                    Rect::from_min_max(Pos2::new(1.0 - uv_cap, 0.0), Pos2::new(1.0, 1.0)),
-                ),
-            ];
-            let tint = if p.dark {
-                Color32::from_white_alpha(235)
-            } else {
-                Color32::from_white_alpha(170)
-            };
-            ui.painter().set(
-                art_slot,
-                egui::Shape::Vec(
-                    slices
-                        .into_iter()
-                        .map(|(rect, uv)| egui::Shape::image(texture, rect, uv, tint))
-                        .collect(),
-                ),
-            );
-        }
-    }
-    if hints_width > 0.0 {
-        let hints = Rect::from_min_max(
-            Pos2::new(full.right() - hints_width, full.top() + 14.0),
-            Pos2::new(full.right() - 14.0, full.bottom() - 10.0),
-        );
-        ui.scope_builder(egui::UiBuilder::new().max_rect(hints), |ui| {
-            ui.spacing_mut().item_spacing.y = 4.0;
-            kit::key_hint(ui, "ПКМ", "идти");
-            kit::key_hint(ui, "Shift+ПКМ", "в очередь");
-            kit::key_hint(ui, "S", "стоп");
-            kit::key_hint(ui, "Пробел", "камера к герою");
-            kit::key_hint(ui, "Shift+СКМ", "поворот камеры");
-        });
-    }
-}
-
-fn tactical_ability_bar(ui: &mut egui::Ui, app: &mut NativeApp) {
-    let Some(unit_id) = app.selected_gameplay_unit_id() else {
-        ui.label(RichText::new("Выберите героя, чтобы открыть способности и таланты").weak());
-        return;
-    };
-    let Some(definition) = app
-        .scene
-        .as_ref()
-        .and_then(|scene| scene.hero_gameplay_definition(unit_id))
-        .cloned()
-    else {
-        ui.label(RichText::new("Игровой каталог героя загружается…").weak());
-        return;
-    };
-    let hero_index = app
-        .selected_unit
-        .map(|(blue, slot)| {
-            if blue {
-                app.blue_roster[slot]
-            } else {
-                app.red_roster[slot]
-            }
-        })
-        .unwrap_or(0);
-    let mut abilities = definition
-        .abilities
-        .iter()
-        .filter(|ability| {
-            app.scene.as_ref().is_some_and(|scene| {
-                scene.hero_ability_command_is_visible(
-                    unit_id,
-                    &ability.ability_id,
-                    &ability.command,
-                )
-            })
-        })
-        .cloned()
-        .collect::<Vec<_>>();
-    let active_button_state = app
-        .scene
-        .as_ref()
-        .and_then(|scene| scene.hero_snapshot(unit_id))
-        .and_then(|snapshot| snapshot.active_ability);
-    let has_visible_heroic = abilities
-        .iter()
-        .any(|ability| ability.slot.eq_ignore_ascii_case("Heroic"));
-    let mut visible_slots = std::collections::HashSet::<String>::new();
-    abilities.retain(|ability| visible_slots.insert(ability.slot.to_ascii_lowercase()));
-    abilities.sort_by_key(|ability| ability_slot_order(&ability.slot));
-    let command_card_count = abilities.len() + usize::from(!has_visible_heroic);
-    // Budget published by the console: full width minus portrait, talent
-    // button and the key-hint column.
-    let budget = ui
-        .ctx()
-        .data(|data| data.get_temp::<f32>(egui::Id::new("tf-hud-card-budget")))
-        .unwrap_or_else(|| ui.available_width() - 80.0);
-    let inter_card_width = command_card_count.saturating_sub(1) as f32 * 7.0;
-    let button_side = if command_card_count == 0 {
-        56.0
-    } else {
-        ((budget - inter_card_width) / command_card_count as f32).clamp(36.0, 56.0)
-    };
-    let level = app.hero_levels[(unit_id.saturating_sub(1) as usize).min(9)];
-    let unspent_talent_tiers = [1_u8, 4, 7, 10, 13, 16, 20]
-        .iter()
-        .enumerate()
-        .filter(|(tier_index, required)| {
-            let tier = *tier_index as u8 + 1;
-            level >= **required
-                && definition.talents.iter().any(|talent| talent.tier == tier)
-                && !app
-                    .selected_talents
-                    .get(&unit_id)
-                    .is_some_and(|tiers| tiers.contains_key(&tier))
-        })
-        .count();
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 7.0;
-
-        // Keep the retail command-card group on one baseline. The M3-derived
-        // icon/frame art scales as one unit when the viewport is narrow;
-        // wrapping would place a second row outside the fixed HUD panel.
-        let icon_inset = (button_side * 5.0 / 58.0).clamp(3.0, 5.0);
-        let hotkey_font = (button_side * 11.0 / 58.0).clamp(8.0, 11.0);
-        let cost_font = (button_side * 9.0 / 58.0).clamp(7.0, 9.0);
-
-        for ability in abilities {
-            let ui_definition = crate::game_ui_catalog::button(&ability.button_id);
-            let static_definition =
-                crate::hero_catalog::ability_by_button(hero_index, &ability.button_id);
-            let icon_path = ability.icon_path.as_deref();
-            let live_costs = app.scene.as_ref()
-                .and_then(|scene| scene.hero_ability_live_costs(unit_id, &ability.ability_id));
-            let cooldown_remaining = app
-                .scene
-                .as_ref()
-                .and_then(|scene| {
-                    scene.hero_ability_cooldown_remaining(unit_id, &ability.ability_id)
-                })
-                .unwrap_or(0.0);
-            let charge_state = app
-                .scene
-                .as_ref()
-                .and_then(|scene| scene.hero_ability_charge_state(unit_id, &ability.ability_id));
-            let ability_enabled = app
-                .scene
-                .as_ref()
-                .is_some_and(|scene| scene.hero_ability_is_enabled(unit_id, &ability.ability_id));
-            let icon = icon_path.and_then(|path| ability_icon_id(ui.ctx(), app, path));
-            let hotkey = ability_hotkey(&ability.slot);
-            let selected = app.pending_ability.as_ref().is_some_and(|pending| {
-                pending.unit_id == unit_id
-                    && pending
-                        .definition
-                        .ability_id
-                        .eq_ignore_ascii_case(&ability.ability_id)
-            });
-            let (allocation, mut response) =
-                ui.allocate_exact_size(Vec2::new(button_side, button_side + 6.0), Sense::click());
-            let rect = Rect::from_min_size(allocation.min, Vec2::splat(button_side));
-            let visual_rect = if response.is_pointer_button_down_on() && ability_enabled {
-                rect.translate(Vec2::new(0.0, 1.5)).shrink(0.75)
-            } else {
-                rect
-            };
-            let painter = ui.painter_at(allocation);
-            paint_command_card_mask(&painter, visual_rect.shrink(icon_inset), Color32::BLACK);
-            if let Some(texture) = icon {
-                paint_command_card_image(
-                    &painter,
-                    texture,
-                    visual_rect.shrink(icon_inset),
-                    Color32::WHITE,
-                );
-            } else {
-                painter.text(
-                    visual_rect.center(),
-                    Align2::CENTER_CENTER,
-                    icons::SPARKLE,
-                    egui::FontId::proportional(22.0),
-                    Color32::from_rgb(190, 200, 210),
-                );
-            }
-            let frame_key = if !ability_enabled {
-                "ability-disabled"
-            } else if selected || response.hovered() {
-                "ability-hover"
-            } else {
-                "ability-normal"
-            };
-            let frame = hud_texture_id(ui.ctx(), app, frame_key);
-            paint_command_card_frame(&painter, frame, visual_rect);
-            // Hotkey plate, readable over any icon art.
-            let plate = Rect::from_center_size(
-                visual_rect.left_top() + Vec2::new(hotkey_font * 0.9, hotkey_font * 0.85),
-                Vec2::new(hotkey_font * 1.55, hotkey_font * 1.45),
-            );
-            painter.rect(
-                plate,
-                3.0,
-                Color32::from_rgba_premultiplied(6, 8, 12, 225),
-                Stroke::new(1.0, Color32::from_rgba_premultiplied(120, 130, 150, 200)),
-                egui::StrokeKind::Inside,
-            );
-            painter.text(
-                plate.center(),
-                Align2::CENTER_CENTER,
-                hotkey,
-                egui::FontId::new(hotkey_font + 0.5, theme::semibold()),
-                Color32::WHITE,
-            );
-            if let Some((_, cost)) = live_costs.as_ref().and_then(|(_, costs)| costs.first()) {
-                painter.text(
-                    visual_rect.right_bottom() - Vec2::new(7.0, 6.0),
-                    Align2::RIGHT_BOTTOM,
-                    format!("{cost:.0}"),
-                    egui::FontId::monospace(cost_font),
-                    Color32::from_rgb(112, 190, 255),
-                );
-            }
-            if let Some((current, maximum, hide_count)) = charge_state {
-                if !hide_count {
-                    let badge_center = visual_rect.right_top() + Vec2::new(-9.0, 9.0);
-                    painter.circle_filled(badge_center, 8.0, Color32::from_black_alpha(210));
-                    painter.circle_stroke(
-                        badge_center,
-                        8.0,
-                        egui::Stroke::new(1.0, Color32::from_rgb(235, 199, 92)),
-                    );
-                    painter.text(
-                        badge_center,
-                        Align2::CENTER_CENTER,
-                        if maximum > 9 {
-                            format!("{current}")
-                        } else {
-                            current.to_string()
-                        },
-                        egui::FontId::monospace(10.0),
-                        Color32::WHITE,
-                    );
-                }
-            }
-            let cooldown_blocks_cast = charge_state.is_none_or(|(current, _, _)| current == 0);
-            if cooldown_remaining > 0.0 && cooldown_blocks_cast {
-                paint_command_card_mask(
-                    &painter,
-                    visual_rect.shrink(icon_inset),
-                    Color32::from_black_alpha(155),
-                );
-                painter.text(
-                    visual_rect.center(),
-                    Align2::CENTER_CENTER,
-                    format!("{cooldown_remaining:.1}"),
-                    egui::FontId::proportional((button_side * 0.3).clamp(10.0, 16.0)),
-                    Color32::WHITE,
-                );
-            }
-            if let Some(active) = active_button_state.as_ref().filter(|active| {
-                active.ability_id.eq_ignore_ascii_case(&ability.ability_id) && active.show_progress
-            }) {
-                let track = command_card_progress_rect(rect);
-                if let Some(background) = hud_texture_id(ui.ctx(), app, "cast-background") {
-                    painter.image(
-                        background,
-                        track,
-                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                        Color32::WHITE,
-                    );
-                }
-                let progress = active.progress.clamp(0.0, 1.0);
-                let fill = Rect::from_min_max(
-                    track.min,
-                    Pos2::new(track.min.x + track.width() * progress, track.max.y),
-                );
-                if fill.width() > 0.0 {
-                    if let Some(texture) = hud_texture_id(ui.ctx(), app, "cast-fill") {
-                        painter.image(
-                            texture,
-                            fill,
-                            Rect::from_min_max(Pos2::ZERO, Pos2::new(progress, 1.0)),
-                            Color32::WHITE,
-                        );
-                    }
-                }
-            }
-            let name = ui_definition
-                .map(|definition| definition.name.as_str())
-                .or_else(|| static_definition.map(|definition| definition.name.as_str()))
-                .unwrap_or(ability.button_id.as_ref());
-            let description = ui_definition
-                .map(|definition| definition.description.as_str())
-                .or_else(|| static_definition.map(|definition| definition.description.as_str()))
-                .unwrap_or_default();
-            response = response.on_hover_ui(|ui| {
-                ui.set_max_width(340.0);
-                ui.label(RichText::new(format!("[{hotkey}] {name}")).strong());
-                if let Some(error) = icon_path.and_then(|path| app.runtime_ui_assets.failure(path)) {
-                    ui.colored_label(Color32::LIGHT_RED,
-                        format!("Иконка из игры недоступна: {error}"));
-                }
-                if !description.is_empty() {
-                    ui.label(description);
-                }
-                let mut details = Vec::new();
-                if let Some(range) = ability.range {
-                    details.push(format!("дальность {range:.1}"));
-                }
-                if let Some((cooldown, _)) = &live_costs {
-                    details.push(format!("перезарядка {cooldown:.1} сек."));
-                }
-                if let Some((_, costs)) = &live_costs {
-                    for (vital, amount) in costs {
-                        details.push(format!("{vital}: {amount:.0}"));
-                    }
-                }
-                if !details.is_empty() {
-                    ui.label(RichText::new(details.join(" · ")).small().weak());
-                }
-                ui.label(
-                    RichText::new(format!(
-                        "{} · {}",
-                        ability.catalog_class, ability.ability_id
-                    ))
-                    .monospace()
-                    .small()
-                    .weak(),
-                );
-            });
-            let instant = app
-                .scene
-                .as_ref()
-                .is_some_and(|scene| scene.hero_ability_is_instant(unit_id, &ability.ability_id));
-            let pointer_pressed = response.hovered()
-                && ability_enabled
-                && ui.input(|input| input.pointer.button_pressed(egui::PointerButton::Primary));
-            let pointer_release_command =
-                instant && has_conditional_pointer_release(app, unit_id, &ability);
-            let armed_here = app.armed_pointer_ability.as_ref().is_some_and(|armed| {
-                armed.unit_id == unit_id
-                    && armed.slot.eq_ignore_ascii_case(&ability.slot)
-                    && armed.button_id.eq_ignore_ascii_case(&ability.button_id)
-            });
-            if pointer_pressed && pointer_release_command {
-                cancel_pending_ability(app);
-                let queued = ui.input(|input| input.modifiers.shift);
-                if app.scene.as_ref().is_some_and(|scene| {
-                    scene.command_hero_ability(unit_id, &ability.ability_id, [0.0; 2], queued)
-                }) {
-                    app.armed_pointer_ability = Some(crate::ArmedPointerAbility {
-                        unit_id,
-                        slot: ability.slot.to_string(),
-                        button_id: ability.button_id.to_string(),
-                        initial_ability_id: ability.ability_id.to_string(),
-                    });
-                }
-            } else if response.clicked() && ability_enabled && !armed_here {
-                if instant {
-                    cancel_pending_ability(app);
-                    let queued = ui.input(|input| input.modifiers.shift);
-                    if app.scene.as_ref().is_some_and(|scene| {
-                        scene.command_hero_ability(unit_id, &ability.ability_id, [0.0; 2], queued)
-                    }) {
-                        app.pending_ability = None;
-                    }
-                } else {
-                    begin_pending_ability(
-                        app,
-                        crate::PendingAbility {
-                            unit_id,
-                            definition: ability,
-                            release_key: None,
-                            release_pointer: false,
-                        },
-                    );
-                }
-            }
-        }
-
-        if !has_visible_heroic {
-            let (rect, response) = ui.allocate_exact_size(Vec2::splat(button_side), Sense::click());
-            let painter = ui.painter_at(rect);
-            if let Some(locked) = hud_texture_id(ui.ctx(), app, "ability-locked") {
-                painter.image(
-                    locked,
-                    rect.shrink(button_side * 0.1),
-                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                    Color32::WHITE,
-                );
-            } else {
-                paint_command_card_mask(&painter, rect.shrink(icon_inset), Color32::BLACK);
-                let frame = hud_texture_id(ui.ctx(), app, "ability-disabled");
-                paint_command_card_frame(&painter, frame, rect);
-            }
-            painter.text(
-                rect.left_top() + Vec2::new(hotkey_font * 0.9, hotkey_font * 0.85),
-                Align2::CENTER_CENTER,
-                "R",
-                egui::FontId::new(hotkey_font + 0.5, theme::semibold()),
-                Color32::from_rgb(150, 158, 170),
-            );
-            if kit::tip(
-                response,
-                "Героическая способность",
-                Some("R"),
-                Some("Выбирается талантом 10-го уровня. Щелчок открывает таланты."),
-            )
-            .clicked()
-            {
-                app.talent_panel_open = true;
-            }
-        }
-
-        // Retail talent button with a pulse while a tier is waiting.
-        ui.add_space(6.0);
-        let talent_size = Vec2::new(button_side * 0.82, button_side * 0.98);
-        let (rect, response) = ui.allocate_exact_size(talent_size, Sense::click());
-        let painter = ui.painter_at(rect.expand(8.0));
-        if unspent_talent_tiers > 0 {
-            let time = ui.input(|input| input.time) as f32;
-            let pulse = 0.5 + 0.5 * (time * 3.2).sin();
-            painter.rect_filled(
-                rect.expand(3.0 + 2.0 * pulse),
-                8.0,
-                kit::with_alpha(Color32::from_rgb(90, 200, 255), 0.18 + 0.22 * pulse),
-            );
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(33));
-        }
-        let key = if response.hovered() {
-            "talents-hover"
-        } else {
-            "talents-normal"
-        };
-        if let Some(texture) = hud_texture_id(ui.ctx(), app, key) {
-            painter.image(
-                texture,
-                rect,
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 0.5)),
-                Color32::WHITE,
-            );
-        } else {
-            painter.rect_filled(rect, 6.0, Color32::from_rgb(28, 60, 86));
-            painter.text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                icons::TREE_STRUCTURE,
-                egui::FontId::proportional(20.0),
-                Color32::WHITE,
-            );
-        }
-        if unspent_talent_tiers > 0 {
-            let badge = rect.right_top() + Vec2::new(-3.0, 3.0);
-            painter.circle_filled(badge, 8.0, Color32::from_rgb(232, 192, 100));
-            painter.text(
-                badge,
-                Align2::CENTER_CENTER,
-                unspent_talent_tiers.to_string(),
-                egui::FontId::new(11.0, theme::semibold()),
-                Color32::from_rgb(40, 28, 6),
-            );
-        }
-        let body = if unspent_talent_tiers > 0 {
-            format!("Доступно ярусов для выбора: {unspent_talent_tiers}. Уровень {level}.")
-        } else {
-            format!("Уровень {level}. Все доступные таланты выбраны.")
-        };
-        if kit::tip(response, "Таланты", Some("Ctrl+T"), Some(&body)).clicked() {
-            app.talent_panel_open = !app.talent_panel_open;
-        }
-    });
-}
-
-fn ability_slot_order(slot: &str) -> u8 {
-    match slot.to_ascii_lowercase().as_str() {
-        "ability1" => 0,
-        "ability2" => 1,
-        "ability3" => 2,
-        "heroic" => 3,
-        "trait" => 4,
-        "active1" => 5,
-        "active2" => 6,
-        "active3" => 7,
-        "active4" => 8,
-        "active5" => 9,
-        "active6" => 10,
-        _ => 11,
-    }
-}
-
-pub(crate) fn ability_hotkey(slot: &str) -> &'static str {
-    match slot.to_ascii_lowercase().as_str() {
-        "ability1" => "Q",
-        "ability2" => "W",
-        "ability3" => "E",
-        "heroic" => "R",
-        "trait" => "D",
-        "active1" => "1",
-        "active2" => "2",
-        "active3" => "3",
-        "active4" => "4",
-        "active5" => "5",
-        "active6" => "6",
-        _ => "·",
-    }
-}
-
-fn visible_ability_for_slot(
-    app: &NativeApp,
-    unit_id: u32,
-    slot: &str,
-) -> Option<hots_import::gameplay_catalog::HeroAbilityGameplayDefinition> {
-    let scene = app.scene.as_ref()?;
-    let hero = scene.hero_gameplay_definition(unit_id)?;
-    hero.abilities
-        .iter()
-        .find(|ability| {
-            ability.slot.eq_ignore_ascii_case(slot)
-                && scene.hero_ability_command_is_visible(
-                    unit_id,
-                    &ability.ability_id,
-                    &ability.command,
-                )
-                && scene.hero_ability_is_available(unit_id, &ability.ability_id)
-        })
-        .cloned()
-}
-
-fn has_conditional_pointer_release(
-    app: &NativeApp,
-    unit_id: u32,
-    initial: &hots_import::gameplay_catalog::HeroAbilityGameplayDefinition,
-) -> bool {
-    let Some(scene) = app.scene.as_ref() else {
-        return false;
-    };
-    scene.hero_gameplay_definition(unit_id).is_some_and(|hero| {
-        hero.abilities.iter().any(|alternative| {
-            !alternative
-                .ability_id
-                .eq_ignore_ascii_case(&initial.ability_id)
-                && alternative.slot.eq_ignore_ascii_case(&initial.slot)
-                && alternative
-                    .button_id
-                    .eq_ignore_ascii_case(&initial.button_id)
-                && alternative.command_show_validator_id.is_some()
-                && scene.hero_ability_is_loadout_available(unit_id, &alternative.ability_id)
-        })
-    })
-}
-
-fn cancel_pending_ability(app: &mut NativeApp) -> bool {
-    let Some(pending) = app.pending_ability.take() else {
-        return false;
-    };
-    if pending.release_pointer {
-        app.armed_pointer_ability = None;
-    }
-    if let Some(scene) = app.scene.as_ref() {
-        scene.cancel_hero_ability_targeting(pending.unit_id, &pending.definition.ability_id);
-    }
-    true
-}
-
-fn begin_pending_ability(app: &mut NativeApp, pending: crate::PendingAbility) {
-    if app.pending_ability.as_ref().is_some_and(|current| {
-        current.unit_id == pending.unit_id
-            && current
-                .definition
-                .ability_id
-                .eq_ignore_ascii_case(&pending.definition.ability_id)
-    }) {
-        return;
-    }
-    cancel_pending_ability(app);
-    if app.scene.as_ref().is_some_and(|scene| {
-        scene.begin_hero_ability_targeting(pending.unit_id, &pending.definition.ability_id)
-    }) {
-        app.pending_ability = Some(pending);
-    }
-}
-
-fn handle_ability_hotkeys(ui: &egui::Ui, app: &mut NativeApp) {
-    if ui.ctx().wants_keyboard_input() {
-        return;
-    }
-    if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
-        cancel_pending_ability(app);
-        return;
-    }
-    let pressed = ui.input(|input| {
-        [
-            (egui::Key::Q, "Ability1"),
-            (egui::Key::W, "Ability2"),
-            (egui::Key::E, "Ability3"),
-            (egui::Key::R, "Heroic"),
-            (egui::Key::D, "Trait"),
-            (egui::Key::Num1, "Active1"),
-            (egui::Key::Num2, "Active2"),
-            (egui::Key::Num3, "Active3"),
-            (egui::Key::Num4, "Active4"),
-            (egui::Key::Num5, "Active5"),
-            (egui::Key::Num6, "Active6"),
-        ]
-        .into_iter()
-        .find_map(|(key, slot)| input.key_pressed(key).then_some((key, slot)))
-    });
-    let Some(unit_id) = app.selected_gameplay_unit_id() else {
-        return;
-    };
-    if ui.input(|input| input.key_pressed(egui::Key::S)) {
-        cancel_pending_ability(app);
-        app.armed_pointer_ability = None;
-        if let Some(scene) = app.scene.as_ref() {
-            scene.command_hero_stop(unit_id);
-        }
-        return;
-    }
-    if let Some((_, slot)) = pressed {
-        app.armed_pointer_ability = None;
-        let Some(definition) = visible_ability_for_slot(app, unit_id, slot) else {
-            return;
-        };
-        let instant = app
-            .scene
-            .as_ref()
-            .is_some_and(|scene| scene.hero_ability_is_instant(unit_id, &definition.ability_id));
-        if instant {
-            cancel_pending_ability(app);
-            let queued = ui.input(|input| input.modifiers.shift);
-            if app.scene.as_ref().is_some_and(|scene| {
-                scene.command_hero_ability(unit_id, &definition.ability_id, [0.0; 2], queued)
-            }) {
-                app.pending_ability = None;
-            }
-        } else {
-            begin_pending_ability(
-                app,
-                crate::PendingAbility {
-                    unit_id,
-                    definition,
-                    release_key: None,
-                    release_pointer: false,
-                },
-            );
-        }
-        return;
-    }
-
-    // Channel abilities expose their release alternative through the exact
-    // command ShowValidator once the effect-owned channel behavior is active.
-    // While the authored key remains held, enter its target mode; key-up then
-    // confirms at the live cursor point in the viewport.
-    let held_or_released = ui.input(|input| {
-        [
-            (egui::Key::Q, "Ability1"),
-            (egui::Key::W, "Ability2"),
-            (egui::Key::E, "Ability3"),
-            (egui::Key::R, "Heroic"),
-            (egui::Key::D, "Trait"),
-        ]
-        .into_iter()
-        .find(|(key, _)| input.key_down(*key) || input.key_released(*key))
-    });
-    let Some((key, slot)) = held_or_released else {
-        return;
-    };
-    let Some(definition) = visible_ability_for_slot(app, unit_id, slot) else {
-        return;
-    };
-    if definition.command_show_validator_id.is_none() {
-        return;
-    }
-    let released = ui.input(|input| input.key_released(key));
-    if definition.targeting_mode == hots_import::gameplay_catalog::HeroAbilityTargetingMode::Target
-    {
-        if app.pending_ability.as_ref().is_none_or(|pending| {
-            !pending
-                .definition
-                .ability_id
-                .eq_ignore_ascii_case(&definition.ability_id)
-        }) {
-            begin_pending_ability(
-                app,
-                crate::PendingAbility {
-                    unit_id,
-                    definition,
-                    release_key: Some(key),
-                    release_pointer: false,
-                },
-            );
-        }
-    } else if released {
-        cancel_pending_ability(app);
-        let queued = ui.input(|input| input.modifiers.shift);
-        let _ = app.scene.as_ref().is_some_and(|scene| {
-            scene.command_hero_ability(unit_id, &definition.ability_id, [0.0; 2], queued)
-        });
-    }
-}
-
-fn handle_armed_pointer_ability(ui: &egui::Ui, app: &mut NativeApp) {
-    let Some(armed) = app.armed_pointer_ability.clone() else {
-        return;
-    };
-    let (held, released) = ui.input(|input| {
-        (
-            input.pointer.primary_down(),
-            input.pointer.button_released(egui::PointerButton::Primary),
-        )
-    });
-    if !held && !released {
-        app.armed_pointer_ability = None;
-        return;
-    }
-    if app.selected_gameplay_unit_id() != Some(armed.unit_id) {
-        app.armed_pointer_ability = None;
-        cancel_pending_ability(app);
-        return;
-    }
-    let Some(definition) = visible_ability_for_slot(app, armed.unit_id, &armed.slot) else {
-        if released {
-            app.armed_pointer_ability = None;
-            cancel_pending_ability(app);
-        }
-        return;
-    };
-    let is_release_alternative = !definition
-        .ability_id
-        .eq_ignore_ascii_case(&armed.initial_ability_id)
-        && definition.button_id.eq_ignore_ascii_case(&armed.button_id)
-        && definition.command_show_validator_id.is_some();
-    if !is_release_alternative {
-        if released {
-            app.armed_pointer_ability = None;
-            cancel_pending_ability(app);
-        }
-        return;
-    }
-    if definition.targeting_mode == hots_import::gameplay_catalog::HeroAbilityTargetingMode::Target
-    {
-        if app.pending_ability.as_ref().is_none_or(|pending| {
-            !pending
-                .definition
-                .ability_id
-                .eq_ignore_ascii_case(&definition.ability_id)
-        }) {
-            begin_pending_ability(
-                app,
-                crate::PendingAbility {
-                    unit_id: armed.unit_id,
-                    definition,
-                    release_key: None,
-                    release_pointer: true,
-                },
-            );
-        }
-    } else if released {
-        app.armed_pointer_ability = None;
-        cancel_pending_ability(app);
-        let queued = ui.input(|input| input.modifiers.shift);
-        let _ = app.scene.as_ref().is_some_and(|scene| {
-            scene.command_hero_ability(armed.unit_id, &definition.ability_id, [0.0; 2], queued)
-        });
-    }
-}
-
-fn tactical_talent_window(context: &egui::Context, app: &mut NativeApp) {
-    let Some(unit_id) = app.selected_gameplay_unit_id() else {
-        app.talent_panel_open = false;
-        return;
-    };
-    let Some(definition) = app
-        .scene
-        .as_ref()
-        .and_then(|scene| scene.hero_gameplay_definition(unit_id))
-        .cloned()
-    else {
-        return;
-    };
-    let p = palette_of(app);
-    let hero_name = app
-        .selected_unit
-        .map(|(blue, slot)| hero_name_role(roster_hero(app, blue, slot)).0)
-        .unwrap_or("Герой");
-    let mut open = app.talent_panel_open;
-    kit::window(egui_phosphor::regular::TREE_STRUCTURE, format!("Таланты · {hero_name}"), "tactical_talents")
-        .open(&mut open)
-        .resizable(true)
-        .default_width(640.0)
-        .show(context, |ui| {
-            let level_index = (unit_id.saturating_sub(1) as usize).min(9);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(icons::TREE_STRUCTURE).size(16.0).color(p.text_secondary));
-                ui.label(RichText::new("Тестовый уровень героя").color(p.text));
-                ui.add(egui::Slider::new(&mut app.hero_levels[level_index], 1..=20));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    kit::shortcut_keys(ui, "Ctrl+T");
-                });
-            });
-            ui.add_space(6.0);
-            for tier in 1_u8..=7 {
-                let required_level = [1, 4, 7, 10, 13, 16, 20][tier as usize - 1];
-                let unlocked = app.hero_levels[level_index] >= required_level;
-                Frame::new()
-                    .fill(if unlocked { p.layer } else { kit::mix(p.layer, p.base, 0.5) })
-                    .stroke(Stroke::new(1.0, p.stroke))
-                    .corner_radius(6)
-                    .inner_margin(egui::Margin::symmetric(10, 6))
-                    .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    let (badge, _) = ui.allocate_exact_size(Vec2::new(40.0, 46.0), Sense::hover());
-                    ui.painter().text(
-                        badge.center() - Vec2::new(0.0, 6.0),
-                        Align2::CENTER_CENTER,
-                        format!("{required_level}"),
-                        egui::FontId::new(18.0, theme::semibold()),
-                        if unlocked { p.gold } else { p.text_tertiary },
-                    );
-                    ui.painter().text(
-                        badge.center() + Vec2::new(0.0, 12.0),
-                        Align2::CENTER_CENTER,
-                        if unlocked { "уровень" } else { icons::LOCK_SIMPLE },
-                        egui::FontId::proportional(10.5),
-                        p.text_tertiary,
-                    );
-                    let mut chosen_name = None::<String>;
-                    for talent in definition
-                        .talents
-                        .iter()
-                        .filter(|talent| talent.tier == tier)
-                    {
-                        let prerequisite_met =
-                            talent
-                                .prerequisite_talent_id
-                                .as_deref()
-                                .is_none_or(|prerequisite| {
-                                    app.selected_talents.get(&unit_id).is_some_and(|tiers| {
-                                        tiers.values().any(|selected| {
-                                            selected.eq_ignore_ascii_case(prerequisite)
-                                        })
-                                    })
-                                });
-                        let available = unlocked && prerequisite_met;
-                        let ui_talent = crate::game_ui_catalog::talent(&talent.talent_id);
-                        let selected = app
-                            .selected_talents
-                            .get(&unit_id)
-                            .and_then(|tiers| tiers.get(&tier))
-                            .is_some_and(|selected| {
-                                selected.eq_ignore_ascii_case(&talent.talent_id)
-                            });
-                        let icon = talent.icon_path.as_deref()
-                            .and_then(|path| ability_icon_id(ui.ctx(), app, path));
-                        let (rect, response) =
-                            ui.allocate_exact_size(Vec2::splat(48.0), Sense::click());
-                        let icon_rect = rect.shrink(5.0);
-                        if let Some(background) = hud_texture_id(ui.ctx(), app, "talent-bg") {
-                            ui.painter().image(
-                                background,
-                                icon_rect,
-                                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                                Color32::WHITE,
-                            );
-                        } else {
-                            ui.painter().rect_filled(icon_rect, 3.0, Color32::from_rgb(16, 20, 25));
-                        }
-                        if let Some(icon) = icon {
-                            ui.painter().image(
-                                icon,
-                                icon_rect,
-                                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                                if available || selected {
-                                    Color32::WHITE
-                                } else {
-                                    Color32::from_gray(70)
-                                },
-                            );
-                        }
-                        let frame_key = if selected {
-                            "talent-chosen"
-                        } else if available {
-                            "talent-available"
-                        } else {
-                            "talent-unavailable"
-                        };
-                        if let Some(frame) = hud_texture_id(ui.ctx(), app, frame_key) {
-                            ui.painter().image(
-                                frame,
-                                rect,
-                                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                                if available && response.hovered() && !selected {
-                                    Color32::WHITE
-                                } else if available || selected {
-                                    Color32::from_gray(225)
-                                } else {
-                                    Color32::from_gray(150)
-                                },
-                            );
-                        } else {
-                            ui.painter().rect_stroke(
-                                icon_rect,
-                                3.0,
-                                Stroke::new(
-                                    if selected { 2.0 } else { 1.0 },
-                                    if selected { p.gold } else { p.stroke_strong },
-                                ),
-                                egui::StrokeKind::Outside,
-                            );
-                        }
-                        let name = ui_talent
-                            .map(|talent| talent.name.as_str())
-                            .unwrap_or(talent.talent_id.as_ref());
-                        if selected {
-                            chosen_name = Some(name.to_owned());
-                        }
-                        let response = response.on_hover_ui(|ui| {
-                            ui.set_max_width(360.0);
-                            ui.label(kit::semibold(name, 14.0));
-                            if let Some(error) = talent.icon_path.as_deref()
-                                .and_then(|path| app.runtime_ui_assets.failure(path))
-                            {
-                                ui.colored_label(p.danger,
-                                    format!("Иконка из игры недоступна: {error}"));
-                            }
-                            if let Some(talent) = ui_talent {
-                                ui.label(&talent.description);
-                                if let Some(source) = talent.icon_source.as_deref() {
-                                    ui.label(RichText::new(source).monospace().small().weak());
-                                }
-                            }
-                            if let Some(prerequisite) = talent.prerequisite_talent_id.as_deref() {
-                                ui.label(
-                                    RichText::new(format!("Требуется: {prerequisite}")).color(
-                                        if prerequisite_met {
-                                            p.success
-                                        } else {
-                                            p.danger
-                                        },
-                                    ),
-                                );
-                            }
-                            if !unlocked {
-                                ui.label(
-                                    RichText::new(format!("Откроется на {required_level} уровне"))
-                                        .color(p.text_tertiary),
-                                );
-                            }
-                        });
-                        if available && response.clicked() {
-                            app.selected_talents
-                                .entry(unit_id)
-                                .or_default()
-                                .insert(tier, talent.talent_id.to_string());
-                            if let Some(selected) = app.selected_talents.get_mut(&unit_id) {
-                                loop {
-                                    let selected_ids =
-                                        selected.values().cloned().collect::<Vec<_>>();
-                                    let invalid_tier = selected.iter().find_map(|(tier, id)| {
-                                        definition
-                                            .talents
-                                            .iter()
-                                            .find(|candidate| {
-                                                candidate.talent_id.eq_ignore_ascii_case(id)
-                                            })
-                                            .and_then(|candidate| {
-                                                candidate
-                                                    .prerequisite_talent_id
-                                                    .as_deref()
-                                                    .filter(|prerequisite| {
-                                                        !selected_ids.iter().any(|selected| {
-                                                            selected
-                                                                .eq_ignore_ascii_case(prerequisite)
-                                                        })
-                                                    })
-                                                    .map(|_| *tier)
-                                            })
-                                    });
-                                    let Some(invalid_tier) = invalid_tier else {
-                                        break;
-                                    };
-                                    selected.remove(&invalid_tier);
-                                }
-                            }
-                            if let (Some(scene), Some(selected)) =
-                                (app.scene.as_ref(), app.selected_talents.get(&unit_id))
-                            {
-                                scene.set_selected_talents(
-                                    unit_id,
-                                    selected.values().map(String::as_str),
-                                );
-                            }
-                        }
-                    }
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new(chosen_name.unwrap_or_else(|| {
-                            if unlocked { "Не выбран".to_owned() } else { String::new() }
-                        }))
-                        .size(12.5)
-                        .color(p.text_secondary),
-                    );
-                });
-                    });
-                ui.add_space(2.0);
-            }
-            if let Some(scene) = app.scene.as_ref() {
-                let unsupported = scene.unsupported_talent_modifications(unit_id);
-                if !unsupported.is_empty() {
-                    ui.add_space(4.0);
-                    kit::info_bar(
-                        ui,
-                        p.warning,
-                        icons::WARNING,
-                        "Неподдержанные retail-модификации",
-                        "Эти эффекты талантов пока не моделируются:",
-                    );
-                    for entry in unsupported.iter() {
-                        ui.label(RichText::new(entry.as_ref()).monospace().small().weak());
-                    }
-                }
-            }
-        });
-    app.talent_panel_open = open;
-}
-
-fn ability_command_status(state: &AbilityCommandState) -> (Color32, String) {
-    match &state.availability {
-        AbilityCommandAvailability::Ready => (
-            Color32::from_rgb(91, 218, 145),
-            "Можно применить".to_owned(),
-        ),
-        AbilityCommandAvailability::DisabledByBehavior { behavior_id } => (
-            Color32::from_rgb(236, 118, 102),
-            format!("Отключено эффектом: {behavior_id}"),
-        ),
-        AbilityCommandAvailability::Cooldown { remaining_seconds } => (
-            Color32::from_rgb(236, 165, 80),
-            format!("Перезарядка: {remaining_seconds:.1} с"),
-        ),
-        AbilityCommandAvailability::InsufficientVital {
-            current, required, ..
-        } => (
-            Color32::from_rgb(236, 118, 102),
-            format!("Недостаточно ресурса: {current:.0}/{required:.0}"),
-        ),
-        AbilityCommandAvailability::UnitTargetRequired => (
-            Color32::from_rgb(236, 118, 102),
-            "Требуется цель-юнит".to_owned(),
-        ),
-        AbilityCommandAvailability::InvalidTarget => (
-            Color32::from_rgb(236, 118, 102),
-            "Цель запрещена TargetFilters".to_owned(),
-        ),
-        AbilityCommandAvailability::OutOfRange { distance, maximum } => (
-            Color32::from_rgb(236, 118, 102),
-            format!("Вне дальности: {distance:.1}/{maximum:.1}"),
-        ),
-        AbilityCommandAvailability::BelowMinimumRange { distance, minimum } => (
-            Color32::from_rgb(236, 118, 102),
-            format!("Слишком близко: {distance:.1}/{minimum:.1}"),
-        ),
-        AbilityCommandAvailability::OutsideArc { angle, maximum } => (
-            Color32::from_rgb(236, 118, 102),
-            format!("Вне дуги: {angle:.1}°/{maximum:.1}°"),
-        ),
-        AbilityCommandAvailability::TargetNotVisible => (
-            Color32::from_rgb(236, 118, 102),
-            "Цель не видна команде".to_owned(),
-        ),
-        AbilityCommandAvailability::CursorValidatorRejected { validator_id } => (
-            Color32::from_rgb(236, 118, 102),
-            format!("Отклонено: {validator_id}"),
-        ),
-        AbilityCommandAvailability::Unsupported { reason } => (
-            Color32::from_rgb(236, 165, 80),
-            format!("Не поддержано: {reason}"),
-        ),
     }
 }
 
@@ -4413,738 +2603,15 @@ pub fn workspace(context: &egui::Context, app: &mut NativeApp) {
             let available = ui.available_size();
             let (rect, response) = ui.allocate_exact_size(available, Sense::click_and_drag());
             ui.painter().rect_filled(rect, 0.0, chrome.viewport);
-            if app.engine_shown && app.engine.is_some() {
+            if app.engine.is_some() {
                 crate::engine_ui::workspace(ui, rect, &response, app);
-                return;
-            }
-
-            if response.hovered() {
-                let scroll = ui.input(|input| input.smooth_scroll_delta.y);
-                if scroll.abs() > f32::EPSILON {
-                    app.camera_zoom = (app.camera_zoom * (-scroll * 0.0015).exp()).clamp(0.18, 4.0);
-                }
-            }
-            let pointer_delta = ui.input(|input| input.pointer.delta());
-            let shift = ui.input(|input| input.modifiers.shift);
-            if shift && response.dragged_by(egui::PointerButton::Middle) {
-                if matches!(app.camera, CameraMode::Top | CameraMode::Fit) {
-                    app.camera = CameraMode::Free;
-                    app.camera_pitch = 1.18;
-                }
-                app.camera_yaw -= pointer_delta.x * 0.008;
-                app.camera_pitch = (app.camera_pitch + pointer_delta.y * 0.006).clamp(0.08, 1.54);
-            } else if response.dragged_by(egui::PointerButton::Middle) {
-                let scale = app.camera_zoom * 0.16;
-                if matches!(app.camera, CameraMode::Top | CameraMode::Fit) {
-                    app.camera_pan.x -= pointer_delta.x * scale;
-                    app.camera_pan.y += pointer_delta.y * scale;
-                } else {
-                    // Move in the current camera's horizontal screen basis.
-                    // camera_pan stores authored map X/Y, while renderer Z is
-                    // -mapY, hence the asymmetric conversion below.
-                    let (sin_yaw, cos_yaw) = app.camera_yaw.sin_cos();
-                    app.camera_pan.x +=
-                        (-cos_yaw * pointer_delta.x - sin_yaw * pointer_delta.y) * scale;
-                    app.camera_pan.y +=
-                        (-sin_yaw * pointer_delta.x + cos_yaw * pointer_delta.y) * scale;
-                }
-            }
-
-            let mut ability_preview_overlay = None;
-            let mut release_cast = None::<(u32, String, [f32; 2], bool)>;
-            let mut release_cancel = false;
-            if app.workspace == Workspace::Tactics {
-                handle_ability_hotkeys(ui, app);
-                handle_armed_pointer_ability(ui, app);
-                if app.center_camera_while_space
-                    && ui.input(|input| input.key_down(egui::Key::Space))
-                {
-                    let centered_pan = app
-                        .scene
-                        .as_ref()
-                        .zip(app.selected_gameplay_unit_id())
-                        .and_then(|(scene, unit_id)| {
-                            scene
-                                .hero_snapshot(unit_id)
-                                .map(|hero| scene.camera_pan_for_map_position(hero.position))
-                        });
-                    if let Some(centered_pan) = centered_pan {
-                        app.camera_pan = centered_pan;
-                    }
-                }
-                let preview_target = app
-                    .pending_ability
-                    .as_ref()
-                    .zip(app.scene.as_ref())
-                    .and_then(|(pending, scene)| {
-                        let pointer = ui.input(|input| input.pointer.hover_pos())?;
-                        if !rect.contains(pointer) {
-                            return None;
-                        }
-                        let target = scene.map_position_at_screen(
-                            rect,
-                            pointer,
-                            app.camera,
-                            app.camera_yaw,
-                            app.camera_pitch,
-                            app.camera_pan,
-                            app.camera_zoom,
-                        )?;
-                        Some((scene, pending, target, pointer))
-                    });
-                if let Some((scene, pending, target, pointer)) = preview_target {
-                    let state = scene.hero_ability_command_state(
-                        pending.unit_id,
-                        &pending.definition.ability_id,
-                        target,
-                    );
-                    scene.preview_hero_ability(
-                        pending.unit_id,
-                        &pending.definition.ability_id,
-                        target,
-                    );
-                    let release_requested = pending
-                        .release_key
-                        .is_some_and(|key| ui.input(|input| input.key_released(key)))
-                        || (pending.release_pointer
-                            && ui.input(|input| {
-                                input.pointer.button_released(egui::PointerButton::Primary)
-                            }));
-                    if release_requested {
-                        if state.can_cast() {
-                            release_cast = Some((
-                                pending.unit_id,
-                                pending.definition.ability_id.to_string(),
-                                target,
-                                shift,
-                            ));
-                        } else {
-                            release_cancel = true;
-                        }
-                    }
-                    let (color, label) = ability_command_status(&state);
-                    if !release_requested {
-                        ability_preview_overlay = Some((
-                            pending.unit_id,
-                            pending.definition.ability_id.to_string(),
-                            target,
-                            pointer,
-                            state,
-                            color,
-                            label,
-                        ));
-                    }
-                } else {
-                    let terminal_release_without_map_target =
-                        app.pending_ability.as_ref().is_some_and(|pending| {
-                            pending
-                                .release_key
-                                .is_some_and(|key| ui.input(|input| input.key_released(key)))
-                                || (pending.release_pointer
-                                    && ui.input(|input| {
-                                        input.pointer.button_released(egui::PointerButton::Primary)
-                                    }))
-                        });
-                    if terminal_release_without_map_target {
-                        release_cancel = true;
-                    }
-                    if let Some(scene) = app.scene.as_ref() {
-                        scene.clear_hero_ability_preview();
-                    }
-                }
-                if release_cancel {
-                    cancel_pending_ability(app);
-                }
-                if let Some((unit_id, ability_id, target, queued)) = release_cast.take() {
-                    let commanded = app.scene.as_ref().is_some_and(|scene| {
-                        scene.command_hero_ability(unit_id, &ability_id, target, queued)
-                    });
-                    if commanded {
-                        app.pending_ability = None;
-                        app.armed_pointer_ability = None;
-                        if let Some(scene) = app.scene.as_ref() {
-                            scene.clear_hero_ability_preview();
-                        }
-                    } else {
-                        // Key-up is a terminal input edge.  If the command was
-                        // invalidated between preview and dispatch, exit the
-                        // authored targeting mode instead of leaving a stale
-                        // pending release that can no longer observe key-up.
-                        cancel_pending_ability(app);
-                    }
-                }
-                if response.clicked_by(egui::PointerButton::Primary) {
-                    if let Some(pending) = app.pending_ability.clone() {
-                        if let (Some(scene), Some(pointer)) =
-                            (app.scene.as_ref(), response.interact_pointer_pos())
-                        {
-                            if let Some(target) = scene.map_position_at_screen(
-                                rect,
-                                pointer,
-                                app.camera,
-                                app.camera_yaw,
-                                app.camera_pitch,
-                                app.camera_pan,
-                                app.camera_zoom,
-                            ) {
-                                if scene.command_hero_ability(
-                                    pending.unit_id,
-                                    &pending.definition.ability_id,
-                                    target,
-                                    shift,
-                                ) {
-                                    app.pending_ability = None;
-                                }
-                            }
-                        }
-                    } else if let (Some(scene), Some(pointer)) =
-                        (app.scene.as_ref(), response.interact_pointer_pos())
-                    {
-                        if let Some(unit_id) = scene.hero_at_screen(
-                            rect,
-                            pointer,
-                            app.camera,
-                            app.camera_yaw,
-                            app.camera_pitch,
-                            app.camera_pan,
-                            app.camera_zoom,
-                            None,
-                        ) {
-                            app.select_gameplay_unit_id(unit_id);
-                            app.fog_team = if unit_id <= 5 {
-                                hots_replay_core::TEAM_BLUE
-                            } else {
-                                hots_replay_core::TEAM_RED
-                            };
-                        }
-                    }
-                }
-                let secondary_clicked = response.clicked_by(egui::PointerButton::Secondary);
-                let secondary_held =
-                    response.hovered() && ui.input(|input| input.pointer.secondary_down());
-                let hold_move_requested = app.hold_right_mouse_move && secondary_held && !shift;
-                if !hold_move_requested {
-                    app.hold_move_pathing_cell = None;
-                }
-                let issue_move = secondary_clicked || hold_move_requested;
-                if issue_move {
-                    if !cancel_pending_ability(app) {
-                        let queued = shift && secondary_clicked;
-                        if let (Some(scene), Some(unit_id), Some(pointer)) = (
-                            app.scene.as_ref(),
-                            app.selected_gameplay_unit_id(),
-                            response.interact_pointer_pos(),
-                        ) {
-                            if let Some(target) = scene.map_position_at_screen(
-                                rect,
-                                pointer,
-                                app.camera,
-                                app.camera_yaw,
-                                app.camera_pitch,
-                                app.camera_pan,
-                                app.camera_zoom,
-                            ) {
-                                let target_cell = scene.pathing_cell_at_map_position(target);
-                                // A held RMB follows the cursor, but must not
-                                // enqueue an A* search every render frame while
-                                // the cursor remains inside the same authored
-                                // quarter-cell. Clicks, including queued
-                                // Shift+RMB clicks, always remain discrete.
-                                let changed_cell = target_cell != app.hold_move_pathing_cell;
-                                if secondary_clicked || changed_cell {
-                                    if scene.command_hero_move(unit_id, target, queued)
-                                        && hold_move_requested
-                                    {
-                                        app.hold_move_pathing_cell = target_cell;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else if let Some(scene) = app.scene.as_ref() {
-                scene.clear_hero_ability_preview();
-            }
-            let selected_gameplay_unit_id = app.selected_gameplay_unit_id();
-            if let Some(scene) = app.scene.as_ref() {
-                scene.paint(
-                    ui,
-                    rect,
-                    app.camera,
-                    app.camera_yaw,
-                    app.camera_pitch,
-                    app.camera_pan,
-                    app.camera_zoom,
-                    app.show_camps,
-                    app.show_game_fog,
-                    app.fog_team,
-                    app.timeline_seconds,
-                    selected_gameplay_unit_id,
-                    app.show_bushes,
-                    app.render_shadows,
-                    app.render_effects,
-                    app.performance_preset.frame_interval_ms(true),
-                    app.performance_preset.frame_interval_ms(false),
-                    ability_preview_overlay.as_ref().map(
-                        |(unit_id, ability_id, target, pointer, state, color, label)| {
-                            (
-                                *unit_id,
-                                ability_id.as_str(),
-                                *target,
-                                *pointer,
-                                state,
-                                *color,
-                                label.as_str(),
-                            )
-                        },
-                    ),
-                );
-            } else {
-                if let Some(status) = app.scene_load_status.as_ref() {
-                    paint_loading_state(ui, rect, status, &map_name(app));
-                } else {
-                    ui.painter().text(
-                        rect.center(),
-                        Align2::CENTER_CENTER,
-                        app.scene_error
-                            .as_deref()
-                            .unwrap_or("Сцена карты недоступна"),
-                        egui::FontId::proportional(14.0),
-                        Color32::from_rgb(220, 225, 230),
-                    );
-                }
-            }
-            if app.workspace == Workspace::Replay {
-                handle_plan_tools(ui, rect, &response, app);
-                paint_plan_marks(ui, rect, app);
-            }
-            paint_sim_host_markers(ui, rect, app);
-            // The scene is a rounded "layer" card on the Mica base.
-            kit::round_corners(ui.painter(), rect, 8.0, chrome.base);
-            ui.painter().rect_stroke(
-                rect,
-                8.0,
-                Stroke::new(1.0, chrome.stroke),
-                egui::StrokeKind::Inside,
-            );
-            draw_viewport_controls(ui, rect, app);
-        });
-}
-
-#[cfg(target_os = "android")]
-pub fn android_workspace(context: &egui::Context, app: &mut NativeApp) {
-    egui::CentralPanel::default()
-        .frame(Frame::new().fill(Color32::from_rgb(5, 8, 11)))
-        .show(context, |ui| {
-            let available = ui.available_size();
-            let (rect, response) = ui.allocate_exact_size(available, Sense::click_and_drag());
-            ui.painter()
-                .rect_filled(rect, 0.0, Color32::from_rgb(5, 8, 11));
-
-            let multi_touch = ui.input(|input| input.multi_touch());
-            if let Some(touch) = multi_touch {
-                app.camera_zoom = (app.camera_zoom / touch.zoom_delta.max(0.01)).clamp(0.18, 4.0);
-                app.camera_yaw -= touch.rotation_delta;
-                apply_screen_pan(app, touch.translation_delta);
-            } else if response.dragged_by(egui::PointerButton::Primary) {
-                let delta = ui.input(|input| input.pointer.delta());
-                apply_screen_pan(app, delta);
-            }
-
-            let selected_gameplay_unit_id = app.selected_gameplay_unit_id();
-            if let Some(scene) = app.scene.as_ref() {
-                scene.paint(
-                    ui,
-                    rect,
-                    app.camera,
-                    app.camera_yaw,
-                    app.camera_pitch,
-                    app.camera_pan,
-                    app.camera_zoom,
-                    app.show_camps,
-                    app.show_game_fog,
-                    app.fog_team,
-                    app.timeline_seconds,
-                    selected_gameplay_unit_id,
-                    app.show_bushes,
-                    app.render_shadows,
-                    app.render_effects,
-                    app.performance_preset.frame_interval_ms(true),
-                    app.performance_preset.frame_interval_ms(false),
-                    None,
-                );
-            } else if let Some(status) = app.scene_load_status.as_ref() {
-                paint_loading_state(ui, rect, status, &map_name(app));
-            } else {
-                ui.painter().text(
-                    rect.center(),
-                    Align2::CENTER_CENTER,
-                    app.scene_error
-                        .as_deref()
-                        .unwrap_or("Сцена карты недоступна"),
-                    egui::FontId::proportional(16.0),
-                    Color32::from_rgb(230, 234, 238),
-                );
-            }
-
-            android_top_controls(ui, rect, app);
-            android_camera_presets(ui, rect, app);
-            if app.mobile_settings_open {
-                android_settings(ui, rect, app);
+            } else if let Some(error) = &app.engine_error {
+                ui.painter().text(rect.center(), Align2::CENTER_CENTER, error, egui::FontId::proportional(16.0), chrome.team_red);
             }
         });
 }
 
-#[cfg(target_os = "android")]
-fn apply_screen_pan(app: &mut NativeApp, delta: Vec2) {
-    let scale = app.camera_zoom * 0.16;
-    if matches!(app.camera, CameraMode::Top | CameraMode::Fit) {
-        app.camera_pan.x -= delta.x * scale;
-        app.camera_pan.y += delta.y * scale;
-    } else {
-        let (sin_yaw, cos_yaw) = app.camera_yaw.sin_cos();
-        app.camera_pan.x += (-cos_yaw * delta.x - sin_yaw * delta.y) * scale;
-        app.camera_pan.y += (-sin_yaw * delta.x + cos_yaw * delta.y) * scale;
-    }
-}
 
-#[cfg(target_os = "android")]
-fn android_top_controls(ui: &mut egui::Ui, rect: Rect, app: &mut NativeApp) {
-    egui::Area::new(egui::Id::new("android_top_controls"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(rect.left_top() + Vec2::new(12.0, 12.0))
-        .show(ui.ctx(), |ui| {
-            Frame::new()
-                .fill(Color32::from_rgba_unmultiplied(14, 18, 22, 238))
-                .corner_radius(10.0)
-                .inner_margin(egui::Margin::same(8))
-                .show(ui, |ui| {
-                    ui.spacing_mut().interact_size = Vec2::new(48.0, 48.0);
-                    ui.horizontal(|ui| {
-                        egui::ComboBox::from_id_salt("android_map_selector")
-                            .width((rect.width() * 0.34).clamp(190.0, 360.0))
-                            .selected_text(map_name(app))
-                            .show_ui(ui, |ui| {
-                                ui.spacing_mut().interact_size.y = 48.0;
-                                for (index, map) in MAPS.iter().enumerate() {
-                                    ui.selectable_value(&mut app.selected_map, index, map.0);
-                                }
-                            });
-                        if ui
-                            .add_sized(
-                                [48.0, 48.0],
-                                egui::Button::new(RichText::new(icons::GEAR).size(24.0))
-                                    .selected(app.mobile_settings_open),
-                            )
-                            .on_hover_text("Настройки сцены")
-                            .clicked()
-                        {
-                            app.mobile_settings_open = !app.mobile_settings_open;
-                        }
-                    });
-                });
-        });
-}
-
-#[cfg(target_os = "android")]
-fn android_camera_presets(ui: &mut egui::Ui, rect: Rect, app: &mut NativeApp) {
-    egui::Area::new(egui::Id::new("android_camera_presets"))
-        .order(egui::Order::Foreground)
-        .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-12.0, -12.0))
-        .show(ui.ctx(), |ui| {
-            Frame::new()
-                .fill(Color32::from_rgba_unmultiplied(14, 18, 22, 238))
-                .corner_radius(10.0)
-                .inner_margin(egui::Margin::same(7))
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    ui.horizontal(|ui| {
-                        for (mode, icon, hint) in [
-                            (CameraMode::Fit, icons::FRAME_CORNERS, "Вписать карту"),
-                            (CameraMode::Top, icons::TARGET, "Вид сверху"),
-                            (CameraMode::Game, icons::GAME_CONTROLLER, "Игровая камера"),
-                            (CameraMode::Free, icons::CAMERA_ROTATE, "Свободная камера"),
-                        ] {
-                            if ui
-                                .add_sized(
-                                    [50.0, 48.0],
-                                    egui::Button::new(RichText::new(icon).size(23.0))
-                                        .selected(app.camera == mode),
-                                )
-                                .on_hover_text(hint)
-                                .clicked()
-                            {
-                                app.set_camera_mode(mode);
-                            }
-                        }
-                    });
-                });
-        });
-    let _ = rect;
-}
-
-#[cfg(target_os = "android")]
-fn android_settings(ui: &mut egui::Ui, rect: Rect, app: &mut NativeApp) {
-    egui::Area::new(egui::Id::new("android_scene_settings"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(rect.left_top() + Vec2::new(12.0, 78.0))
-        .show(ui.ctx(), |ui| {
-            Frame::new()
-                .fill(Color32::from_rgba_unmultiplied(14, 18, 22, 244))
-                .stroke(Stroke::new(1.0, Color32::from_rgb(56, 66, 76)))
-                .corner_radius(10.0)
-                .inner_margin(egui::Margin::same(12))
-                .show(ui, |ui| {
-                    ui.set_min_width((rect.width() * 0.30).clamp(240.0, 380.0));
-                    ui.spacing_mut().interact_size.y = 46.0;
-                    ui.label(RichText::new("Сцена").strong().size(17.0));
-                    ui.checkbox(&mut app.show_camps, "Показывать кемпы");
-                    ui.add(
-                        egui::Slider::new(&mut app.timeline_seconds, 0.0..=app.timeline_duration)
-                            .text("Время карты"),
-                    );
-                    if ui
-                        .add_sized(
-                            [ui.available_width(), 46.0],
-                            egui::Button::new(format!(
-                                "{}  Сбросить камеру",
-                                icons::ARROW_COUNTER_CLOCKWISE
-                            )),
-                        )
-                        .clicked()
-                    {
-                        app.set_camera_mode(CameraMode::Fit);
-                    }
-                    ui.label(
-                        RichText::new(
-                            "1 палец — сдвиг · щипок — масштаб · поворот двумя пальцами — орбита",
-                        )
-                        .small()
-                        .weak(),
-                    );
-                });
-        });
-}
-
-fn paint_loading_state(ui: &egui::Ui, rect: Rect, status: &crate::scene::SceneLoadStatus, map: &str) {
-    let p = theme::current(ui.ctx());
-    let painter = ui.painter_at(rect);
-    let card = Rect::from_center_size(rect.center(), Vec2::new(440.0, 132.0));
-    painter.add(egui::Shape::Rect(egui::epaint::RectShape::filled(
-        card.translate(Vec2::new(0.0, 8.0)).expand(6.0),
-        16.0,
-        Color32::from_black_alpha(60),
-    )));
-    painter.rect(
-        card,
-        12.0,
-        p.overlay,
-        Stroke::new(1.0, p.stroke_strong),
-        egui::StrokeKind::Inside,
-    );
-    painter.text(
-        card.left_top() + Vec2::new(24.0, 22.0),
-        Align2::LEFT_TOP,
-        map,
-        egui::FontId::new(18.0, theme::semibold()),
-        p.text,
-    );
-    painter.text(
-        card.left_top() + Vec2::new(24.0, 52.0),
-        Align2::LEFT_TOP,
-        format!("{} · {:.1} с", status.label, status.elapsed.as_secs_f32()),
-        egui::FontId::proportional(13.0),
-        p.text_secondary,
-    );
-    painter.text(
-        card.right_top() + Vec2::new(-24.0, 24.0),
-        Align2::RIGHT_TOP,
-        format!("{:.0}%", (status.progress * 100.0).clamp(0.0, 100.0)),
-        egui::FontId::new(14.0, theme::semibold()),
-        p.accent,
-    );
-    let track = Rect::from_min_size(
-        card.left_bottom() + Vec2::new(24.0, -34.0),
-        Vec2::new(card.width() - 48.0, 6.0),
-    );
-    painter.rect_filled(track, 3.0, p.control_hover);
-    let fill = Rect::from_min_max(
-        track.min,
-        Pos2::new(
-            track.left() + track.width() * status.progress.clamp(0.0, 1.0),
-            track.bottom(),
-        ),
-    );
-    painter.rect_filled(fill, 3.0, p.accent);
-}
-
-fn normalized_pointer(rect: Rect, position: Pos2) -> Pos2 {
-    Pos2::new(
-        ((position.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0),
-        ((position.y - rect.top()) / rect.height().max(1.0)).clamp(0.0, 1.0),
-    )
-}
-
-fn viewport_pointer(rect: Rect, position: Pos2) -> Pos2 {
-    Pos2::new(
-        rect.left() + position.x * rect.width(),
-        rect.top() + position.y * rect.height(),
-    )
-}
-
-/// [сессия sim-host, 2026-12-01] Units of the original simulation's stream (`TANK_FIELD_SIM_HOST`) that the
-/// scene does not draw itself: a dot per unit on the terrain (team colour, hollow when dead) and the replay loop.
-fn paint_sim_host_markers(ui: &egui::Ui, rect: Rect, app: &NativeApp) {
-    let Some(scene) = app.scene.as_ref() else {
-        return;
-    };
-    let Some((replay_loop, markers)) = scene.sim_host_markers() else {
-        return;
-    };
-    let painter = ui.painter_at(rect);
-    let mut shown = 0;
-    for marker in &markers {
-        let Some(point) = scene.map_to_screen(
-            rect,
-            marker.position,
-            app.camera,
-            app.camera_yaw,
-            app.camera_pitch,
-            app.camera_pan,
-            app.camera_zoom,
-        ) else {
-            continue;
-        };
-        let color = match marker.team {
-            Some(0) => Color32::from_rgb(70, 150, 255),
-            Some(1) => Color32::from_rgb(255, 85, 75),
-            _ => Color32::from_rgb(210, 210, 210),
-        };
-        if marker.dead {
-            painter.circle_stroke(point, 3.5, Stroke::new(1.0, color.gamma_multiply(0.6)));
-        } else {
-            painter.circle_filled(point, 3.5, color);
-            painter.circle_stroke(point, 3.5, Stroke::new(1.0, Color32::from_black_alpha(160)));
-        }
-        shown += 1;
-    }
-    if markers.is_empty() {
-        return;
-    }
-    let seconds = replay_loop / 16;
-    painter.text(
-        rect.left_top() + egui::vec2(14.0, 14.0),
-        egui::Align2::LEFT_TOP,
-        format!(
-            "sim-host: loop {replay_loop} ({}:{:02}), units {} ({} on screen)",
-            seconds / 60,
-            seconds % 60,
-            markers.len(),
-            shown
-        ),
-        egui::FontId::monospace(13.0),
-        Color32::from_rgb(235, 235, 235),
-    );
-}
-
-fn handle_plan_tools(
-    _ui: &mut egui::Ui,
-    rect: Rect,
-    response: &egui::Response,
-    app: &mut NativeApp,
-) {
-    if matches!(app.tool, Tool::Select) {
-        app.draft_mark = None;
-        return;
-    }
-    if app.tool == Tool::Erase {
-        if response.clicked_by(egui::PointerButton::Primary) {
-            if let Some(pointer) = response.interact_pointer_pos() {
-                let point = normalized_pointer(rect, pointer);
-                if let Some((index, _)) = app
-                    .plan_marks
-                    .iter()
-                    .enumerate()
-                    .map(|(index, mark)| (index, mark_distance(mark, point)))
-                    .filter(|(_, distance)| *distance < 0.035)
-                    .min_by(|left, right| left.1.total_cmp(&right.1))
-                {
-                    app.plan_marks.remove(index);
-                    app.redo_marks.clear();
-                    app.undo_depth = app.plan_marks.len();
-                    app.redo_depth = 0;
-                }
-            }
-        }
-        return;
-    }
-    if response.drag_started_by(egui::PointerButton::Primary) {
-        if let Some(pointer) = response.interact_pointer_pos() {
-            let point = normalized_pointer(rect, pointer);
-            app.draft_mark = Some(crate::PlanMark {
-                tool: app.tool,
-                start: point,
-                end: point,
-            });
-        }
-    }
-    if response.dragged_by(egui::PointerButton::Primary) {
-        if let (Some(pointer), Some(mark)) =
-            (response.interact_pointer_pos(), app.draft_mark.as_mut())
-        {
-            mark.end = normalized_pointer(rect, pointer);
-        }
-    }
-    if response.drag_stopped_by(egui::PointerButton::Primary) {
-        if let Some(mark) = app.draft_mark.take() {
-            if mark.start.distance(mark.end) > 0.006 {
-                app.commit_mark(mark);
-            }
-        }
-    }
-}
-
-fn paint_plan_marks(ui: &mut egui::Ui, rect: Rect, app: &NativeApp) {
-    let painter = ui.painter_at(rect);
-    for mark in app.plan_marks.iter().chain(app.draft_mark.iter()) {
-        let start = viewport_pointer(rect, mark.start);
-        let end = viewport_pointer(rect, mark.end);
-        let color = match mark.tool {
-            Tool::Move => Color32::from_rgba_unmultiplied(69, 169, 238, 190),
-            Tool::Vision => Color32::from_rgba_unmultiplied(90, 211, 185, 135),
-            Tool::Zone => Color32::from_rgba_unmultiplied(224, 170, 62, 145),
-            _ => Color32::from_rgba_unmultiplied(239, 91, 111, 190),
-        };
-        let stroke = Stroke::new(2.0, color);
-        match mark.tool {
-            Tool::Move | Tool::Arrow => painter.arrow(start, end - start, stroke),
-            Tool::Line => {
-                painter.line_segment([start, end], stroke);
-            }
-            Tool::Zone | Tool::Vision => {
-                let radius = start.distance(end);
-                painter.circle_filled(start, radius, color.gamma_multiply(0.16));
-                painter.circle_stroke(start, radius, stroke);
-            }
-            Tool::Select | Tool::Erase => {}
-        }
-    }
-}
-
-fn mark_distance(mark: &crate::PlanMark, point: Pos2) -> f32 {
-    if matches!(mark.tool, Tool::Zone | Tool::Vision) {
-        return (mark.start.distance(point) - mark.start.distance(mark.end)).abs();
-    }
-    let segment = mark.end - mark.start;
-    let length_sq = segment.length_sq();
-    if length_sq <= f32::EPSILON {
-        return mark.start.distance(point);
-    }
-    let t = ((point - mark.start).dot(segment) / length_sq).clamp(0.0, 1.0);
-    mark.start.lerp(mark.end, t).distance(point)
-}
-
-/// The six views and the zoom, at the edge of the picture.
 pub(crate) fn camera_controls(ui: &mut egui::Ui, rect: Rect, app: &mut NativeApp) {
     let p = palette_of(app);
     // Keep camera controls in their own foreground area. The central viewport
@@ -5194,126 +2661,6 @@ pub(crate) fn camera_controls(ui: &mut egui::Ui, rect: Rect, app: &mut NativeApp
                 });
             });
         });
-}
-
-fn draw_viewport_controls(ui: &mut egui::Ui, rect: Rect, app: &mut NativeApp) {
-    camera_controls(ui, rect, app);
-    let p = palette_of(app);
-    if app.workspace == Workspace::Replay {
-        egui::Area::new(egui::Id::new("viewport_plan_tools"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(Pos2::new(rect.left() + 10.0, rect.top() + 10.0))
-            .show(ui.ctx(), |ui| {
-                kit::acrylic_frame(&p).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.vertical(|ui| {
-                        for (tool, icon, label, key) in REPLAY_TOOLS {
-                            if kit::icon_button(ui, icon, app.tool == tool, true, label, Some(key))
-                                .clicked()
-                            {
-                                app.tool = tool;
-                            }
-                        }
-                    });
-                });
-            });
-    }
-
-    // Cast / channel progress, centred above the console like the retail HUD.
-    if app.workspace == Workspace::Tactics {
-        let active = app
-            .scene
-            .as_ref()
-            .zip(app.selected_gameplay_unit_id())
-            .and_then(|(scene, unit_id)| scene.hero_snapshot(unit_id))
-            .and_then(|hero| hero.active_ability)
-            .filter(|active| active.show_progress);
-        if let Some(active) = active {
-            let stage = match active.stage {
-                AbilityTimingStage::Prep => "подготовка",
-                AbilityTimingStage::Cast => "применение",
-                AbilityTimingStage::Channel => "поддержание",
-                AbilityTimingStage::Outro => "завершение каста",
-                AbilityTimingStage::Finish => "завершение",
-            };
-            egui::Area::new(egui::Id::new("viewport_cast_progress"))
-                .order(egui::Order::Foreground)
-                .interactable(false)
-                .pivot(Align2::CENTER_BOTTOM)
-                .fixed_pos(Pos2::new(rect.center().x, rect.bottom() - 64.0))
-                .show(ui.ctx(), |ui| {
-                    ui.scope(|ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.vertical_centered(|ui| {
-                            ui.label(
-                                RichText::new(format!("{} · {stage}", active.ability_id))
-                                    .size(12.0)
-                                    .color(Color32::WHITE),
-                            );
-                            native_cast_progress(ui, app, active.progress, String::new());
-                        });
-                    });
-                });
-        }
-    }
-
-    // Targeting status pill.
-    if let Some(pending) = app.pending_ability.as_ref() {
-        let name = crate::game_ui_catalog::button(&pending.definition.button_id)
-            .map(|definition| definition.name.clone())
-            .unwrap_or_else(|| pending.definition.button_id.to_string());
-        egui::Area::new(egui::Id::new("viewport_targeting_status"))
-            .order(egui::Order::Foreground)
-            .interactable(false)
-            .pivot(Align2::CENTER_BOTTOM)
-            .fixed_pos(Pos2::new(rect.center().x, rect.bottom() - 14.0))
-            .show(ui.ctx(), |ui| {
-                kit::acrylic_frame(&p)
-                    .stroke(Stroke::new(1.0, p.accent))
-                    .corner_radius(18)
-                    .inner_margin(egui::Margin::symmetric(14, 6))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
-                            ui.label(RichText::new(icons::CROSSHAIR).size(16.0).color(p.accent));
-                            ui.label(kit::semibold(format!("Выбор цели: {name}"), 13.5).color(p.text));
-                            kit::key_hint(ui, "ЛКМ", "применить");
-                            kit::key_hint(ui, "ПКМ", "отмена");
-                            kit::key_hint(ui, "Shift", "в очередь");
-                        });
-                    });
-            });
-    }
-
-    if let Some(error) = app.scene_error.clone() {
-        egui::Area::new(egui::Id::new("viewport_scene_error"))
-            .order(egui::Order::Foreground)
-            .pivot(Align2::CENTER_TOP)
-            .fixed_pos(Pos2::new(rect.center().x, rect.top() + 14.0))
-            .show(ui.ctx(), |ui| {
-                ui.set_max_width((rect.width() - 160.0).clamp(280.0, 640.0));
-                kit::info_bar(
-                    ui,
-                    p.danger,
-                    icons::WARNING_CIRCLE,
-                    "Сцена не загружена",
-                    &error,
-                );
-            });
-    } else if let Some(error) = app.engine_error.clone().filter(|_| app.engine_shown) {
-        // whatever the engine was wanted for: without this the user would wait for nothing
-        egui::Area::new(egui::Id::new("viewport_engine_error"))
-            .order(egui::Order::Foreground)
-            .pivot(Align2::CENTER_TOP)
-            .fixed_pos(Pos2::new(rect.center().x, rect.top() + 14.0))
-            .show(ui.ctx(), |ui| {
-                ui.set_max_width((rect.width() - 160.0).clamp(280.0, 640.0));
-                kit::info_bar(ui, p.danger, icons::WARNING_CIRCLE, "Движок не запустился", &error);
-                if kit::button(ui, Some(icons::ARROW_CLOCKWISE), "Попробовать снова", true).clicked() {
-                    app.engine_error = None;
-                }
-            });
-    }
 }
 
 pub(crate) fn team_color(p: &theme::Palette, blue: bool) -> Color32 {

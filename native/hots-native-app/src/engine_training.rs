@@ -105,7 +105,6 @@ fn title_in_russian(path: &Path) -> Option<String> {
 }
 
 pub fn open(app: &mut NativeApp) {
-    app.engine_shown = true;
     app.workspace = crate::Workspace::Tactics;
     app.replay_list_open = false;
     app.training.open = true;
@@ -115,20 +114,16 @@ pub fn open(app: &mut NativeApp) {
 /// Use the same one-shot request as choosing the Arena in the training window.
 #[cfg(feature = "arena-start")]
 pub fn start_arena(app: &mut NativeApp) {
-    app.engine_shown = true;
-    app.scene_error = None;
     app.training.pending = Some(DEFAULT.to_owned());
 }
 
 #[cfg(feature = "arena-start")]
-pub fn startup_failed(app: &mut NativeApp, reason: &str) {
+pub fn startup_failed(app: &mut NativeApp, _reason: &str) {
     app.training.pending = None;
-    app.scene_error = Some(reason.to_owned());
 }
 
 /// As if this map were chosen in the window.
 pub fn begin(app: &mut NativeApp, slug: &str) {
-    app.engine_shown = true;
     app.workspace = crate::Workspace::Tactics;
     app.training.pending = Some(slug.to_owned());
 }

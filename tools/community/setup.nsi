@@ -18,12 +18,12 @@ OutFile "${DIST}\TankField-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Tank Field"
 RequestExecutionLevel user
 SetCompressor /FINAL zlib
-BrandingText "Tank Field   /   Alpha 5"
-VIProductVersion "0.1.0.5"
+BrandingText "Tank Field   /   Alpha 6"
+VIProductVersion "0.1.0.6"
 VIAddVersionKey /LANG=1049 "ProductName" "Tank Field"
 VIAddVersionKey /LANG=1049 "FileDescription" "Установщик Tank Field"
-VIAddVersionKey /LANG=1049 "FileVersion" "0.1.0.5"
-VIAddVersionKey /LANG=1049 "ProductVersion" "0.1.0.5"
+VIAddVersionKey /LANG=1049 "FileVersion" "0.1.0.6"
+VIAddVersionKey /LANG=1049 "ProductVersion" "0.1.0.6"
 VIAddVersionKey /LANG=1049 "LegalCopyright" "Onikri"
 
 Var Previous

@@ -18,6 +18,8 @@ static PLAYED: AtomicU64 = AtomicU64::new(0);
 static ALLOWED: AtomicU64 = AtomicU64::new(0);
 /// The bytes of silence that had to be played because nothing was mixed yet: told by `report`.
 static MISSED: AtomicU64 = AtomicU64::new(0);
+/// How often the device had nothing left to play: told by `report`.
+static DRY: AtomicU32 = AtomicU32::new(0);
 static RATE: AtomicU32 = AtomicU32::new(0);
 static LOUDEST: AtomicU32 = AtomicU32::new(0);
 /// Nothing is to be heard: the match runs as fast as it can, or the client wants it so.
@@ -130,16 +132,58 @@ unsafe fn begins() {
 /// The ring's memory may go now.
 pub fn ends() { *open_lock() = None }
 
-/// The next piece of what was mixed; silence where nothing is.
-fn piece(out: &mut [i16], volume: &mut f32) {
-    let bytes = out.len() as u64 * 2;
+/// The mixer runs cooperatively between parts of a frame. Keep a short reserve
+/// outside its ring, where a slow frame cannot overwrite already mixed samples.
+#[derive(Default)]
+struct Playback {
+    samples: std::collections::VecDeque<i16>,
+    volume: f32,
+    source: Option<(u64, u32)>,
+    primed: bool,
+}
+fn piece(out: &mut [i16], playback: &mut Playback) {
     out.fill(0);
-    let ring = open_lock();
-    let Some(ring) = *ring else { return };
-    let at = PLAYED.load(Acquire);
-    if at + bytes > ALLOWED.load(Acquire) { MISSED.fetch_add(bytes, Relaxed); return }
-    for (k, x) in out.iter_mut().enumerate() { *x = unsafe { std::ptr::read_volatile((ring.at + (at + 2 * k as u64) % ring.size) as *const i16) } }
-    let wanted = if QUIET.load(Relaxed) || OFF.load(Relaxed) { 0.0 } else { 1.0 };
+    let guard = open_lock();
+    let Some(ring) = *guard else { *playback = Playback::default(); return };
+    let mut at = PLAYED.load(Acquire);
+    if at == 0 || playback.source != Some((ring.at, ring.rate)) {
+        playback.samples.clear();
+        playback.primed = false;
+        playback.volume = 0.0;
+        playback.source = Some((ring.at, ring.rate));
+    }
+    let bytes = out.len() as u64 * 2;
+    let allowed = ALLOWED.load(Acquire);
+    let queue = &mut playback.samples;
+    // Read only complete 10 ms chunks already released by the mixer.
+    // The device may request several packets at once. Do not start it on a
+    // nearly empty ring, or a single slow render will split the sound again.
+    const RESERVE: usize = 20;
+    let target = out.len() * RESERVE;
+    while queue.len() < target && at + bytes <= allowed {
+        for k in 0..out.len() {
+            queue.push_back(unsafe { std::ptr::read_volatile((ring.at + (at + 2 * k as u64) % ring.size) as *const i16) });
+        }
+        at += bytes;
+    }
+    PLAYED.store(at, Release);
+    drop(guard);
+    if !playback.primed {
+        if queue.len() < target {
+            if !OFF.load(Relaxed) && !QUIET.load(Relaxed) { MISSED.fetch_add(bytes, Relaxed); }
+            return;
+        }
+        playback.primed = true;
+    }
+    if queue.len() < out.len() {
+        playback.primed = false;
+        if !OFF.load(Relaxed) && !QUIET.load(Relaxed) { MISSED.fetch_add(bytes, Relaxed); }
+        playback.volume = 0.0;
+        return;
+    }
+    for (value, sample) in queue.drain(..out.len()).zip(out.iter_mut()) { *sample = value }
+    let volume = &mut playback.volume;
+    let wanted = if queue.is_empty() || QUIET.load(Relaxed) || OFF.load(Relaxed) { 0.0 } else { 1.0 };
     let step = (wanted - *volume) / (out.len() / 2) as f32;
     let mut loudest = 0;
     for two in out.chunks_exact_mut(2) {
@@ -148,7 +192,6 @@ fn piece(out: &mut [i16], volume: &mut f32) {
     }
     *volume = wanted;
     LOUDEST.fetch_max(loudest, Relaxed);
-    PLAYED.store(at + bytes, Release);
 }
 
 #[repr(C)] struct Header { data: *mut i16, size: u32, recorded: u32, user: usize, flags: u32, loops: u32, next: usize, reserved: usize }
@@ -160,7 +203,7 @@ fn piece(out: &mut [i16], volume: &mut f32) {
     fn waveOutClose(out: usize) -> u32;
     fn waveOutReset(out: usize) -> u32;
 }
-#[link(name = "kernel32")] extern "system" { fn CreateEventW(a: usize, stays: i32, set: i32, name: usize) -> usize; fn WaitForSingleObject(h: usize, ms: u32) -> u32; }
+#[link(name = "kernel32")] extern "system" { fn CreateEventW(a: usize, stays: i32, set: i32, name: usize) -> usize; fn WaitForSingleObject(h: usize, ms: u32) -> u32; fn GetCurrentThread() -> isize; fn SetThreadPriority(thread: isize, priority: i32) -> i32; }
 const PIECES: usize = 5;
 fn heard() -> bool {
     let set = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
@@ -168,11 +211,13 @@ fn heard() -> bool {
 }
 /// The thread that plays, 10 ms at a time. PLAY_SOUND_FILE=NAME.wav: into this file, and nothing is heard.
 fn plays() {
-    let mut volume = 0f32;
+    let mut volume = Playback::default();
     if let Some(file) = std::env::var_os("PLAY_SOUND_FILE") { return into_a_file(file, volume) }
     // Nobody is there to hear it: a match without a picture, pictures into a folder, a trial run of the client by automation. The library mixes on as
     // it does without a device; PLAY_HEARD=1 where the sound itself is tried.
     if !heard() { loop { let rate = RATE.load(Acquire) as usize; piece(&mut vec![0i16; rate / 100 * 2], &mut volume); std::thread::sleep(std::time::Duration::from_millis(10)) } }
+    unsafe { SetThreadPriority(GetCurrentThread(), 15) }; // THREAD_PRIORITY_TIME_CRITICAL: 10 ms of copying, and never late by a busy processor
+    let silent = std::env::var("PLAY_HEARD").is_ok_and(|v| v == "silent"); // the real device, with nothing to be heard: for trials
     loop {
         // another ring may have another rate; the system's usual device, by its mapper, and when it goes away (headphones) the next one
         let rate = RATE.load(Acquire);
@@ -189,12 +234,19 @@ fn plays() {
         let size = std::mem::size_of::<Header>() as u32;
         let mut headers: Vec<Header> = data.iter_mut().map(|d| Header { data: d.as_mut_ptr(), size: d.len() as u32 * 2, recorded: 0, user: 0, flags: 0, loops: 0, next: 0, reserved: 0 }).collect();
         for h in &mut headers { unsafe { waveOutPrepareHeader(out, h, size); h.flags |= 1 } }
+        // Several completions can share one event. Refill in playback order across wraparound.
+        let (mut next, mut given) = (0, 0u32);
         'plays: while RATE.load(Acquire) == rate {
-            for h in &mut headers {
-                if unsafe { std::ptr::read_volatile(&h.flags) } & 1 == 0 { continue } // WHDR_DONE
+            if given > PIECES as u32 && headers.iter().all(|h| unsafe { std::ptr::read_volatile(&h.flags) } & 1 != 0) { DRY.fetch_add(1, Relaxed); }
+            for _ in 0..PIECES {
+                let h = &mut headers[next];
+                if unsafe { std::ptr::read_volatile(&h.flags) } & 1 == 0 { break } // WHDR_DONE
                 piece(unsafe { std::slice::from_raw_parts_mut(h.data, frames * 2) }, &mut volume);
+                if silent { unsafe { std::ptr::write_bytes(h.data, 0, frames * 2) } }
+                given = given.saturating_add(1);
                 h.flags &= !1;
                 if unsafe { waveOutWrite(out, h, size) } != 0 { break 'plays }
+                next = (next + 1) % PIECES;
             }
             if unsafe { WaitForSingleObject(told, 1000) } != 0 { break }
         }
@@ -205,7 +257,7 @@ fn plays() {
         }
     }
 }
-fn into_a_file(file: std::ffi::OsString, mut volume: f32) {
+fn into_a_file(file: std::ffi::OsString, mut volume: Playback) {
     use std::io::{Seek, Write};
     let Ok(mut f) = std::fs::File::create(file) else { return };
     let (mut wrote, began) = (0u32, std::time::Instant::now());
@@ -236,7 +288,9 @@ pub fn report() {
         *last = std::time::Instant::now();
     }
     let Some(ring) = *open_lock() else { return };
-    println!("SOUND loop {} played {} ms, missed {} ms, loudest {}", unsafe { super::LOOP }, PLAYED.load(Relaxed) * 1000 / (ring.rate * ring.frame) as u64, MISSED.swap(0, Relaxed) * 1000 / (ring.rate * ring.frame) as u64, LOUDEST.swap(0, Relaxed));
+    let (kept, by) = unsafe { super::kernel::longest() };
+    println!("SOUND loop {} played {} ms, missed {} ms, dry {}, loudest {}, longest without a turn {:.1}M counts in {}", unsafe { super::LOOP }, PLAYED.load(Relaxed) * 1000 / (ring.rate * ring.frame) as u64, MISSED.swap(0, Relaxed) * 1000 / (ring.rate * ring.frame) as u64, DRY.swap(0, Relaxed), LOUDEST.swap(0, Relaxed), kept as f64 * 1e-6,
+        by.iter().filter(|f| **f != 0).map(|f| format!("{f:x}")).collect::<Vec<_>>().join(" < "));
 }
 
 /// Once a picture, `ms` after the one before: the sounds go on. The game does it in 0x13e0ce0, whose code belongs to the self-protection:
@@ -266,8 +320,24 @@ const THREAD_OF_THE_LIBRARY: u32 = 0x19629e0;
 /// WinMM (7). The game looks first whether that one has any device (0x13e3dd0), and is silent without.
 const USUAL_WAY_OUT: u32 = 0x198c1f0;
 static mut MADE: Option<&'static Port> = None;
+// Script operations reached repeatedly by the VM (0x1ff94e0). One map
+// initialization pass can spend over half a second here without polling time.
+static mut SCRIPT_OPS: [Option<&'static Port>; 2] = [None; 2];
+unsafe fn script_op<const K: usize>(args: &[u64]) -> u64 {
+    static mut COUNT: u32 = 0;
+    COUNT = COUNT.wrapping_add(1);
+    if COUNT % 128 == 0 { super::kernel::audio_slice() }
+    (SCRIPT_OPS[K].unwrap().run)(args)
+}
 pub unsafe fn takes(p: &'static Port) -> Option<&'static Port> {
-    let run = match p.rva { THREAD_OF_THE_LIBRARY => { MADE = Some(p); thread } USUAL_WAY_OUT => way_out as unsafe fn(&[u64]) -> u64, IS_PLAYED if std::env::var_os("PLAY_SOUND_NAMES").is_some() => { PLAYS_IT = Some(p); told }, _ => return None };
+    let run: unsafe fn(&[u64]) -> u64 = match p.rva {
+        0x1ff69e0 => { SCRIPT_OPS[0] = Some(p); script_op::<0> }
+        0x2062890 => { SCRIPT_OPS[1] = Some(p); script_op::<1> }
+        THREAD_OF_THE_LIBRARY => { MADE = Some(p); thread }
+        USUAL_WAY_OUT => way_out,
+        IS_PLAYED if std::env::var_os("PLAY_SOUND_NAMES").is_some() => { PLAYS_IT = Some(p); told }
+        _ => return None,
+    };
     Some(Box::leak(Box::new(Port { rva: p.rva, name: p.name, args: p.args, result: p.result, floats: p.floats, float_result: p.float_result, run })))
 }
 /// `13dc2c0(sound, channel)`: the library gave the sound a channel. PLAY_SOUND_NAMES=1: which file it is, in which loop.

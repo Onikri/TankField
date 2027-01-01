@@ -45,7 +45,6 @@ impl Alone {
 /// The button "Играть": the match that is open, else the sandbox.
 pub fn start(app: &mut NativeApp) {
     app.workspace = crate::Workspace::Tactics;
-    app.engine_shown = true;
     let idle = app.engine.as_ref().is_none_or(|engine| matches!(engine.stage, Stage::Starting | Stage::Idle));
     if idle && !engine_ui::has_sandbox(crate::replay_passport::own_build()) {
         return engine_ui::open_start(app); // says why there is none

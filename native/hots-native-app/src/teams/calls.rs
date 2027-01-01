@@ -371,7 +371,6 @@ fn comes_in(context: &egui::Context, app: &mut NativeApp, teams: &mut Teams) {
 /// Into the room: with this program as soon as its engine is there, or with a new run of it that has the engine of the room's version.
 fn joins(context: &egui::Context, app: &mut NativeApp, teams: &mut Teams) {
     let Some(joins) = teams.calls.joins.take() else { return };
-    app.engine_shown = true;
     app.workspace = Workspace::Tactics;
     match (joins.game, &mut app.engine) {
         (Some(game), _) if joins.since.elapsed() >= ANSWERED => {

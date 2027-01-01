@@ -286,7 +286,7 @@ pub fn buttons(ui: &mut egui::Ui, engine: &mut Engine) {
             engine.lessons.delay.open = true;
         }
     });
-    enter::button(ui, engine);
+
 }
 pub fn windows(context: &egui::Context, app: &mut NativeApp) {
     if app.engine.as_ref().is_some_and(|engine| engine.lessons.match_.names[1..].iter().any(String::is_empty)) {
@@ -308,6 +308,7 @@ pub fn windows(context: &egui::Context, app: &mut NativeApp) {
     timing::window(context, app);
     crate::ar::panel::window(context, app);
     crate::ar::moment::window(context, app);
+    crate::ar::meter::window(context, app);
     crate::ar::choices::window(context, app);
 }
 /// The ways through the match are over; the match goes back to where it stood.

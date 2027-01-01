@@ -513,7 +513,6 @@ pub fn go_on(context: &egui::Context, app: &mut NativeApp) {
                 }
             }
             (Then::Watch, Some(path)) => {
-                app.engine_shown = true;
                 if app.engine.is_some() {
                     app.workspace = crate::Workspace::Replay;
                     crate::engine_ui::open(app, &path);

@@ -120,7 +120,7 @@ pub struct Tactics {
     pub tree: Vec<Talent>,
     tree_to_come: Option<Receiver<Vec<Talent>>>,
     clicks: Vec<Click>,
-    drawing: Option<Drawing>,
+    pub drawing: Option<Drawing>,
     /// The player of the led hero; and one whose new hero is led as soon as it stands.
     pub player: u8,
     /// By player: his hero, and as what unit he is one. In the air Deathwing is the same unit of another kind that is no hero's in the data.
@@ -166,6 +166,8 @@ pub struct Hero {
     /// The pictures of the party frame and of the target's frame.
     pub banner: String,
     pub face: String,
+    /// The one of the game's score table: the data of some heroes names a face that the game does not have.
+    pub table: String,
 }
 fn role(name: &str) -> &'static str {
     match name {
@@ -207,14 +209,15 @@ fn read_heroes(shared: &Shared) -> Option<HashMap<String, Hero>> {
         all
     });
     let crest: Vec<usize> = (0..ids.len()).filter(|k| same.get(&pictures[k * 2 + 1]).is_some_and(|many| *many > 3)).collect();
-    for (k, path) in crest.iter().zip(all(shared, crest.iter().map(|k| field(&ids[*k], "LeaderboardImage")).collect())?) {
-        if !path.is_empty() {
-            pictures[k * 2 + 1] = path;
+    let tables = all(shared, ids.iter().map(|hero| field(hero, "LeaderboardImage")).collect())?;
+    for k in crest {
+        if !tables[k].is_empty() {
+            pictures[k * 2 + 1] = tables[k].clone();
         }
     }
     // a part of a hero (Abathur's symbiote) is an entry too, made from the hero's and with its unit: the hero comes first
     let heroes = ids.iter().enumerate().rev().map(|(k, id)| {
-        let hero = Hero { id: id.clone(), name: told[k * 4 + 2].clone(), role: role(&told[k * 4 + 1]), half: told[k * 4 + 3] == "1", banner: pictures[k * 2].clone(), face: pictures[k * 2 + 1].clone() };
+        let hero = Hero { id: id.clone(), name: told[k * 4 + 2].clone(), role: role(&told[k * 4 + 1]), half: told[k * 4 + 3] == "1", banner: pictures[k * 2].clone(), face: pictures[k * 2 + 1].clone(), table: tables[k].clone() };
         (units[k].clone(), hero)
     });
     Some(heroes.collect())
@@ -310,20 +313,23 @@ pub fn hero_of_player(engine: &Engine, player: u8) -> Option<u32> {
 pub const IS_BUILT_IN: bool = true;
 /// A replay from the client's list.
 pub fn open(app: &mut NativeApp, replay: &std::path::Path) {
-    let sandbox = app.workspace == crate::Workspace::Tactics;
+    // A replay file always starts with its recorded commands. The workspace
+    // the file picker was opened from must not grant control of the match.
+    app.workspace = crate::Workspace::Replay;
+    app.replay_list_open = false;
     if let Some(engine) = &mut app.engine {
         if let Some(build) = crate::replay_passport::other_build(replay) {
             if !crate::replay_passport::plays(build) {
                 let known = crate::replay_passport::builds().iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
                 engine.error = Some(format!("Этот реплей записан в версии игры {build}, а клиент знает версии {known}"));
-            } else if let Err(error) = begin_anew(build, replay.as_os_str(), sandbox) {
+            } else if let Err(error) = begin_anew(build, replay.as_os_str(), false) {
                 engine.error = Some(format!("Клиент не запустился с версией {build}: {error}"));
             } else {
                 app.leaves = true;
             }
             return;
         }
-        engine.open(replay, sandbox);
+        engine.open(replay, false);
     }
 }
 const TO_OPEN: &str = "TANK_FIELD_OPEN";
@@ -361,7 +367,6 @@ pub fn handed_over(app: &mut NativeApp) {
     let Some(what) = std::env::var_os(TO_OPEN).filter(|_| !TAKEN.load(std::sync::atomic::Ordering::Relaxed)) else { return };
     // once: the engine takes a while to come, and the user may have gone to another page by then
     if !SHOWN.swap(true, std::sync::atomic::Ordering::Relaxed) {
-        app.engine_shown = true;
         app.workspace = if std::env::var_os(AS_SANDBOX).is_some() { crate::Workspace::Tactics } else { crate::Workspace::Replay };
     }
     if app.engine.is_some() {
@@ -416,7 +421,7 @@ pub fn nick(app: &NativeApp, player: u32) -> Option<String> {
 /// Its picture: the wide one of the party frame, or the face.
 pub fn picture(context: &eframe::egui::Context, app: &mut NativeApp, player: u32, wide: bool) -> Option<eframe::egui::TextureId> {
     let hero = hero(app, player)?;
-    let path = if wide { hero.banner } else { hero.face };
+    let path = if wide { hero.banner } else if app.runtime_ui_assets.failure(&hero.face).is_some() { hero.table } else { hero.face };
     (!path.is_empty()).then(|| app.runtime_ui_assets.texture(context, &path)).flatten()
 }
 /// Another hero can be taken in the client's lists.
@@ -1061,7 +1066,6 @@ pub fn workspace(ui: &mut egui::Ui, rect: Rect, response: &egui::Response, app: 
         }
         engine.shared.talk.aim(with.filter(|_| engine.sandbox));
         engine.shared.talk.keys(engine_keys::for_the_engine());
-        crate::engine_sound::tell_the_engine();
         crate::engine_hero::quick_talents(ui, app, below);
         let Some(engine) = &mut app.engine else { return };
         if engine.tactics.walk.mouse {

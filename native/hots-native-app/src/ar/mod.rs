@@ -2,7 +2,7 @@
 //! panel in panel.rs). The engine draws them into its own picture (hots_play::play::ar), on its ground, behind its heroes; here they are put
 //! together once a picture. The words are the client's: the engine tells where their places are in just the picture that is shown.
 mod flat;
-mod meter;
+pub mod meter;
 pub mod choices;
 pub mod draw;
 pub mod fight;
@@ -121,9 +121,6 @@ pub struct Ar {
     sent: VecDeque<(Arc<Scene>, Arc<Vec<Word>>)>,
 }
 impl Ar {
-    pub fn load_meter_icons(&mut self,ctx:&egui::Context,assets:&mut crate::runtime_ui_assets::RuntimeUiAssets){
-        self.meter.load_icons(ctx,assets);
-    }
     pub fn toggle_meter(&mut self){ self.meter.request=true; }
     pub fn reset_meter(&mut self){ self.meter=Default::default();drop(hots_play::play::combat::meter(false)); }
     pub fn report(&self) -> serde_json::Value {
@@ -166,7 +163,7 @@ pub fn in_the_picture(ui: &mut egui::Ui, response: &egui::Response, engine: &mut
         below: (engine.shared.talk.layout().portraits / size.y * whole.height() - (response.rect.top() - whole.top())).max(0.0),
     };
     overhead(ui,engine,&view);
-    meter::show(ui,engine,&view);
+    let grouped = meter::in_the_picture(ui, response, engine, &view);
     // the engine draws its minimap into the picture itself
     let map = engine.shared.talk.layout().map.filter(|map| map.apart.is_none()).map(|map| Rect::from_two_pos(view.on_screen([map.place[0], map.place[1]]), view.on_screen([map.place[2], map.place[3]])));
     let fallback = engine.ar.flat || told.look.is_none() || ar::ERROR.lock().unwrap_or_else(|e|e.into_inner()).is_some();
@@ -190,10 +187,11 @@ pub fn in_the_picture(ui: &mut egui::Ui, response: &egui::Response, engine: &mut
     let units: figure::Units = engine.seen().units.iter().filter(|unit| unit.alive).map(|unit| (unit.tag, unit.at)).collect();
     let mut layer = Layer::default();
     hide::in_the_picture(engine, &view, &mut layer);
+    meter::rings(engine, &mut layer);
     fight::in_the_picture(ui, engine, &view, &units, &mut layer);
     choices::in_the_picture(ui, engine, &view, &units, &mut layer);
     layer.rank = 0; // what one writes oneself stays where it is
-    let taken = moment::in_the_picture(ui, response, engine, &view, map, &mut layer) | draw::in_the_picture(ui, response, engine, &view, &units, &mut layer);
+    let taken = moment::in_the_picture(ui, response, engine, &view, map, &mut layer) | draw::in_the_picture(ui, response, engine, &view, &units, &mut layer) | grouped;
     // the picture that is shown now stays, and so do its words
     if engine.lessons.choice.holds_the_picture() {
         return taken;
@@ -265,6 +263,9 @@ pub fn automation(engine: &mut Engine, line: &str) -> Result<(), String> {
     if let ["hide", who @ ..] = &words[..] {
         return hide::automation(&mut engine.ar.hidden, who);
     }
+    if let ["meter", what @ ..] = &words[..] {
+        return meter::automation(engine, what);
+    }
     fight::automation(engine, &words)
 }
 // The original status panel has fixed pixel sizes even at strategic zoom.
@@ -319,3 +320,4 @@ fn overhead(ui: &egui::Ui, engine: &mut Engine, v: &View) {
         }
     }
 }
+

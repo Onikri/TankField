@@ -43,6 +43,7 @@ impl Sandbox {
     pub fn is_open(&self) -> bool {
         self.open || self.talents
     }
+    pub fn set_talents(&mut self, open: bool) { self.talents = open; }
     pub fn turn_talents(&mut self) {
         self.talents ^= true;
     }
@@ -257,11 +258,7 @@ fn transport(ui: &mut egui::Ui, engine: &mut Engine) -> bool {
             if kit::icon_button(ui, icons::FOLDER_OPEN, false, true, "Открыть другой реплей", None).clicked() {
                 list = true;
             }
-            let mut own = engine.sandbox;
-            if kit::segmented(ui, "engine-who", &mut own, &[(true, if narrow { "Свои" } else { "Свои приказы" }, None), (false, "Запись", None)]) && own != engine.sandbox {
-                engine.sandbox = own;
-                engine.send(Command::Recorded(!own));
-            }
+            crate::engine_lessons::enter::button(ui, engine, narrow);
             if !tight {
                 let takes = left + end - ui.min_rect().left() + 8.0;
                 ui.data_mut(|data| data.insert_temp(if narrow { short } else { whole }, takes));
@@ -303,6 +300,10 @@ fn way(ui: &mut egui::Ui, engine: &mut Engine) {
         return; // how long the match is, is not known: no way to show
     }
     let dragged = response.interact_pointer_pos().map(part);
+    if response.dragged() {
+        engine.scrub = dragged.map(|share| (share * end) as u32);
+        ui.ctx().request_repaint();
+    }
     let share = dragged.or(engine.seeking.map(|(to, _)| to as f32 / end)).unwrap_or(at / end.max(1.0)).clamp(0.0, 1.0);
     let x = track.left() + track.width() * share;
     painter.rect_filled(Rect::from_min_max(track.min, Pos2::new(x, track.max.y)), 3.0, p.accent);

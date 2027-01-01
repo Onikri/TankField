@@ -1,4 +1,4 @@
-# Справочник по исходникам Alpha 5
+# Справочник по исходникам Alpha 6
 
 [Руководство разработчика](../README.md) · [Пример изменения аналитики](../objectives.md)
 
@@ -28,9 +28,9 @@
 
 102 файлов
 
-- [Cargo.lock … surface.rs](hots-engine-01.md)
+- [Cargo.lock … steady.rs](hots-engine-01.md)
 
-- [system.rs … rt.rs](hots-engine-02.md)
+- [surface.rs … rt.rs](hots-engine-02.md)
 
 ## hots-formats · Чтение и запись форматов игры
 
@@ -74,15 +74,13 @@
 
 ## hots-native-app · Окна клиента, управление, сцена и разбор матчей
 
-185 файлов
+169 файлов
 
-- [Cargo.toml … facts.rs](hots-native-app-01.md)
+- [Cargo.toml … mod.rs](hots-native-app-01.md)
 
-- [fields.rs … marks.rs](hots-native-app-02.md)
+- [plan.rs … passing.rs](hots-native-app-02.md)
 
-- [mod.rs … scene_model.wgsl](hots-native-app-03.md)
-
-- [shadow.wgsl … water.wgsl](hots-native-app-04.md)
+- [pictures.rs … ui_kit.rs](hots-native-app-03.md)
 
 ## hots-render · Отрисовка сцены
 
@@ -96,7 +94,7 @@
 
 - [Cargo.toml … real_replays.rs](hots-replay-card-01.md)
 
-## hots-replay-core · Симуляция и обработка реплеев
+## hots-replay-core · hots-replay-core
 
 101 файлов
 
@@ -126,9 +124,9 @@
 
 ## project · Сборка, упаковка, документы и настройки
 
-27 файлов
+28 файлов
 
-- [.gitattributes … wizard.bmp](project-01.md)
+- [.gitattributes … effect_names.py](project-01.md)
 
 ## raw · Низкоуровневые процедуры движка
 
