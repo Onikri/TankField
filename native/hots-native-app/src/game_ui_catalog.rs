@@ -57,6 +57,22 @@ pub fn button(id: &str) -> Option<&'static UiButtonDefinition> {
 }
 
 /// The name of an ability: of the button that is called as it is, else of the face its data give.
+pub fn icon_by_label(label:&str)->Option<&'static str>{
+    static ICONS:OnceLock<HashMap<&'static str,&'static str>>=OnceLock::new();
+    ICONS.get_or_init(||{
+        let mut result=HashMap::new();
+        let mut buttons=catalog().buttons.iter().collect::<Vec<_>>();
+        buttons.sort_by_key(|(id,_)|id.len());
+        for (_,b) in buttons {
+            if let Some(icon)=b.icon_source.as_deref(){ result.entry(b.name.as_str()).or_insert(icon); }
+        }
+        for t in catalog().talents.values(){
+            if let Some(icon)=t.icon_source.as_deref(){ result.entry(t.name.as_str()).or_insert(icon); }
+        }
+        result
+    }).get(label).copied()
+}
+
 pub fn ability_name(id: &str) -> Option<&'static str> {
     let face = || {
         let abilities = &catalog().abilities;

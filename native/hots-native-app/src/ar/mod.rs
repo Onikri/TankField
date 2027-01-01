@@ -121,6 +121,9 @@ pub struct Ar {
     sent: VecDeque<(Arc<Scene>, Arc<Vec<Word>>)>,
 }
 impl Ar {
+    pub fn load_meter_icons(&mut self,ctx:&egui::Context,assets:&mut crate::runtime_ui_assets::RuntimeUiAssets){
+        self.meter.load_icons(ctx,assets);
+    }
     pub fn toggle_meter(&mut self){ self.meter.request=true; }
     pub fn reset_meter(&mut self){ self.meter=Default::default();drop(hots_play::play::combat::meter(false)); }
     pub fn report(&self) -> serde_json::Value {
@@ -162,6 +165,7 @@ pub fn in_the_picture(ui: &mut egui::Ui, response: &egui::Response, engine: &mut
         yaw: engine.shared.talk.cameras().shown.view().yaw,
         below: (engine.shared.talk.layout().portraits / size.y * whole.height() - (response.rect.top() - whole.top())).max(0.0),
     };
+    overhead(ui,engine,&view);
     meter::show(ui,engine,&view);
     // the engine draws its minimap into the picture itself
     let map = engine.shared.talk.layout().map.filter(|map| map.apart.is_none()).map(|map| Rect::from_two_pos(view.on_screen([map.place[0], map.place[1]]), view.on_screen([map.place[2], map.place[3]])));
@@ -262,4 +266,56 @@ pub fn automation(engine: &mut Engine, line: &str) -> Result<(), String> {
         return hide::automation(&mut engine.ar.hidden, who);
     }
     fight::automation(engine, &words)
+}
+// The original status panel has fixed pixel sizes even at strategic zoom.
+fn overhead(ui: &egui::Ui, engine: &mut Engine, v: &View) {
+    let pose = v.pose.view();
+    let span = 2. * pose.distance * (v.pose.fov * 0.5).tan();
+    let compact = pose.pitch > 1.56 && span > 38.;
+    if engine.map.compact != compact {
+        engine.map.compact = compact;
+        engine.send_panels();
+    }
+    if !compact || !engine.map.status_visible() {
+        return;
+    }
+    let seen = engine.seen();
+    let painter = ui.painter().with_clip_rect(v.shown);
+    let scale = (v.whole.height() / span).clamp(2., 13.);
+    for u in seen.units.iter().filter(|u| u.alive && u.in_play) {
+        let Some(kind) = seen.kinds.get(&u.kind) else {
+            continue;
+        };
+        let eye = kind == "XelNagaWatchTower";
+        let hero = (1..=10).contains(&u.player)
+            && (seen.heroes[u.player as usize] == u.tag
+                || kind.starts_with("Hero") && engine.tactics.hero_of(Some(kind)).is_some());
+        if !eye && !hero || hero && engine.ar.hidden.hero(u.player) {
+            continue;
+        }
+        let Some(at) = v.at(u.at).filter(|p| v.shown.contains(*p)) else {
+            continue;
+        };
+        let color = match u.player {
+            1..=5 | 11 => fight::side(1),
+            6..=10 | 12 => fight::side(2),
+            _ => Color32::LIGHT_GRAY,
+        };
+        if eye {
+            painter.circle_filled(at, 6., Color32::from_black_alpha(185));
+            painter.circle_stroke(at, 5., Stroke::new(1.5, color));
+            painter.circle_filled(at, 2., color);
+        } else if u.life_max > 0. {
+            let r = Rect::from_center_size(
+                at - Vec2::new(0., scale * 1.6 + 5.),
+                Vec2::new((scale * 4.).max(17.), 3.),
+            );
+            painter.rect_filled(r.expand(1.), 1., Color32::from_black_alpha(205));
+            painter.rect_filled(
+                r.with_max_x(r.left() + r.width() * (u.life / u.life_max).clamp(0., 1.)),
+                1.,
+                color,
+            );
+        }
+    }
 }

@@ -442,7 +442,7 @@ fn row(ui: &mut egui::Ui, analysis: &mut Analysis, entry: &ReplayEntry, map: &st
     // the nicks between the map and the buttons, when nothing else needs the place
     let mut after = words.right();
     let busy = running.is_some() || analysis.failed.contains_key(&entry.name) || analysis.queue.iter().any(|one| one.name == entry.name);
-    let room = inner.right() - words.right() - 16.0 - 180.0;
+    let room = inner.right() - words.right() - 16.0 - 218.0;
     if let Some(card) = entry.card.as_deref().filter(|_| !busy && room >= 160.0) {
         let place = Rect::from_min_max(Pos2::new(words.right() + 16.0, inner.top()), Pos2::new(words.right() + 16.0 + room, inner.bottom()));
         nicks(ui, card, place, p);
@@ -481,6 +481,10 @@ fn row(ui: &mut egui::Ui, analysis: &mut Analysis, entry: &ReplayEntry, map: &st
         return;
     }
     if done {
+        if kit::icon_button(ui, icons::ARROW_COUNTER_CLOCKWISE, false, true, "Разобрать заново", None).clicked() {
+            analysis.ask(entry);
+            return;
+        }
         ui.label(RichText::new(icons::CARET_RIGHT).size(15.0).color(if hovered { p.text } else { p.text_tertiary }));
         ui.label(RichText::new("Открыть разбор").size(13.5).color(if hovered { p.text } else { p.text_secondary }));
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {

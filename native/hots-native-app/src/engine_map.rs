@@ -74,6 +74,7 @@ impl Default for Kept {
 }
 #[derive(Default)]
 pub struct MiniMap {
+    pub compact: bool,
     kept: Kept,
     saved: Kept,
     /// The map's own window, when it has one, and the client's pictures since it was opened.
@@ -117,10 +118,11 @@ impl MiniMap {
         }
     }
     /// The line for the engine that takes the minimap out of the whole picture.
+    pub fn status_visible(&self)->bool { !self.kept.hidden[1] }
     pub fn panels(&self) -> impl Iterator<Item = String> + '_ {
         let apart = (self.kept.place != Place::Picture).then_some(PANEL);
         apart.map(|line| format!("{line} {}", self.scale)).into_iter().chain(self.free.then_some(SIGHT).map(str::to_owned))
-            .chain(PANELS.iter().enumerate().filter(|(k, _)| self.kept.hidden[*k] && (*k != MAP || self.kept.place == Place::Picture)).flat_map(|(_, panel)| panel.2.iter().map(|path| format!("GameUI/{path}"))))
+            .chain(PANELS.iter().enumerate().filter(|(k, _)| (self.kept.hidden[*k] || *k == 1 && self.compact) && (*k != MAP || self.kept.place == Place::Picture)).flat_map(|(_, panel)| panel.2.iter().map(|path| format!("GameUI/{path}"))))
     }
     /// The map stands by itself and shows more than the game's own.
     pub fn tells(&self) -> bool {

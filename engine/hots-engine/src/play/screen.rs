@@ -285,17 +285,17 @@ unsafe fn set_areas(larger: bool) {
 }
 /// ID3D11DeviceContext::RSSetViewports, RSSetScissorRects(count, them)
 unsafe fn viewports_are_set(m: &mut Machine, a: &[u64; 16]) -> u64 {
-    if INTO == 0 || LARGER.0 == 0.0 || a[0] != DEVICE[1] { return boot::as_it_is(m, a) }
+    if (INTO == 0 && !IN_STATUS) || LARGER.0 == 0.0 || a[0] != DEVICE[1] { return boot::as_it_is(m, a) }
     AREAS.1 = (a[1] as u32).min(16);
     for k in 0..AREAS.1 as usize { AREAS.0[k] = rd(a[2] + 24 * k as u64) }
-    set_areas(into_the_panel());
+    set_areas(IN_STATUS || into_the_panel());
     0
 }
 unsafe fn scissors_are_set(m: &mut Machine, a: &[u64; 16]) -> u64 {
-    if INTO == 0 || LARGER.0 == 0.0 || a[0] != DEVICE[1] { return boot::as_it_is(m, a) }
+    if (INTO == 0 && !IN_STATUS) || LARGER.0 == 0.0 || a[0] != DEVICE[1] { return boot::as_it_is(m, a) }
     AREAS.3 = (a[1] as u32).min(16);
     for k in 0..AREAS.3 as usize { AREAS.2[k] = rd(a[2] + 16 * k as u64) }
-    set_areas(into_the_panel());
+    set_areas(IN_STATUS || into_the_panel());
     0
 }
 unsafe fn into_the_panel() -> bool { ASKED.0[0] != 0 && resource(ASKED.0[0]) == resource_of_the_chain() }
@@ -311,11 +311,65 @@ unsafe fn is_of_the_world(mut frame: u64) -> bool {
     false
 }
 static mut OF_THE_WORLD: Vec<u64> = Vec::new();
+// Frame IDs are valid for one picture only. Never dereference a saved ID.
+static mut STATUS_UNITS: std::collections::BTreeMap<u64, u32> = std::collections::BTreeMap::new();
+static mut IN_STATUS: bool = false;
+
+pub(super) unsafe fn status_unit(frame: u64, tag: u32) {
+    (*std::ptr::addr_of_mut!(STATUS_UNITS)).insert(frame, tag);
+}
+
+fn status_scale(pitch: f32, distance: f32, fov: f32) -> f32 {
+    if pitch < 1.56 { return 1.0 }
+    // Vertical span of the ground, in game units. Keep distant bars readable.
+    let span = 2.0 * distance * (0.5 * fov).tan();
+    (36.0 / span.max(36.0)).sqrt().clamp(0.42, 1.0)
+}
+
+unsafe fn status_transform(frame: u64) -> Option<(f32, [f32; 2])> {
+    let view = super::surface::camera::WANTED?;
+    if view.person.is_some() { return None }
+    let scale = status_scale(view.pitch, view.distance, view.fov);
+    if scale >= 1.0 { return None }
+    let tag = (*std::ptr::addr_of!(STATUS_UNITS)).get(&frame);
+    if tag.is_none() {
+        let parent = r64(frame + 0x50);
+        if parent == 0 || r64(parent).wrapping_sub(BASE) != super::surface::person::OVER_THE_WORLD { return None }
+    }
+    let [left, top, right, bottom] = place(frame);
+    let anchor = tag.and_then(|t| super::ar::status_anchor(*t)).unwrap_or_else(|| {
+        [(left + right) * 0.5, bottom + (bottom - top).max(0.0) * 0.5]
+    });
+    // set_areas applies (pixel - corner) * scale. Keep the unit's feet fixed.
+    if !anchor.iter().all(|p| p.is_finite()) { return None }
+    Some((scale, anchor.map(|p| p * (1.0 - 1.0 / scale))))
+}
+
 pub unsafe fn draws(args: &[u64]) -> u64 {
     let run = DRAWS.unwrap().run;
     super::ar::frame_draws(DEVICE[1], args[1]);
     if !super::surface::eyes::is_main() && !is_of_the_world(args[0]) { return 0 } // as when it is not this walk's turn: nothing is drawn
-    if INTO != 0 || (*std::ptr::addr_of!(APART)).is_empty() { return run(args) }
+    if INTO == 0 && !IN_STATUS {
+        let saved = XMM;
+        let transform = status_transform(args[0]);
+        XMM = saved;
+        if let Some(transform) = transform {
+            let previous = LARGER;
+            IN_STATUS = true;
+            LARGER = transform;
+            areas_are_asked();
+            set_areas(true);
+            XMM = saved;
+            let result = run(args);
+            let returned = XMM;
+            set_areas(false);
+            XMM = returned;
+            LARGER = previous;
+            IN_STATUS = false;
+            return result
+        }
+    }
+    if IN_STATUS || INTO != 0 || (*std::ptr::addr_of!(APART)).is_empty() { return run(args) }
     let mut f = args[0];
     let panel = loop {
         if f == 0 { return run(args) }
@@ -549,6 +603,7 @@ unsafe fn list_of_the_panels() {
 const FROM_TEXTS: u32 = 120;
 pub static mut TAKEN: u32 = u32::MAX;
 pub unsafe fn frame(ms: u64) {
+    (*std::ptr::addr_of_mut!(STATUS_UNITS)).clear();
     static mut PRESSED: Vec<u8> = Vec::new();
     for k in std::mem::take(&mut PRESSED).iter().rev() { key(*k, false) }
     while KEYS.first().is_some_and(|k| super::LOOP >= k.0) {
@@ -872,4 +927,15 @@ unsafe fn renderdoc(path: &str) {
     (std::mem::transmute::<u64, extern "C" fn(u32, u32)>(f(8)))(0, 0); // no overlay
     let template = FOLDER.as_ref().unwrap().join("play").display().to_string() + "\0";
     (std::mem::transmute::<u64, extern "C" fn(*const u8)>(f(11)))(template.as_ptr());
+}
+
+#[test]
+fn only_distant_overhead_statuses_shrink() {
+    let top = std::f32::consts::FRAC_PI_2;
+    assert_eq!(status_scale(1.18, 230., 0.68), 1.);
+    assert_eq!(status_scale(top, 40., 0.68), 1.);
+    let mid = status_scale(top, 110., 0.68);
+    let far = status_scale(top, 230., 0.68);
+    assert!(far < mid && mid < 1.);
+    assert_eq!(status_scale(top, 900., 0.68), 0.42);
 }

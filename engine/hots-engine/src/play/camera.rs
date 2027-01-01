@@ -58,7 +58,12 @@ impl Pose {
     pub fn view(&self) -> View {
         let d: [f32; 3] = std::array::from_fn(|k| self.eye[k] - self.at[k]);
         let flat = d[0].hypot(d[1]);
-        View { at: [self.at[0], self.at[1]], follow: None, yaw: d[0].atan2(-d[1]), pitch: d[2].atan2(flat), distance: flat.hypot(d[2]), fov: self.fov, person: None, own: false }
+        // At the pole even the sign of cos(PI/2) is rounding noise. Use
+        // the screen's up vector so projection and picking keep the same axes.
+        let yaw = if flat <= d[2].abs() * 1e-5 && d[2] > 0.0 {
+            (-self.up[0]).atan2(self.up[1])
+        } else { d[0].atan2(-d[1]) };
+        View { at: [self.at[0], self.at[1]], follow: None, yaw, pitch: d[2].atan2(flat), distance: flat.hypot(d[2]), fov: self.fov, person: None, own: false }
     }
 }
 /// What the game's camera would show, and what is shown.
@@ -215,4 +220,17 @@ unsafe fn shadows(args: &[u64]) -> u64 {
     if off <= 0.0 || view.distance <= off { return r }
     XMM[1] = (reach * view.distance / off).to_bits() as u128;
     run(&[args[0], args[1], 1])
+}
+
+#[test]
+fn overhead_pan_keeps_world_orientation() {
+    for y in [0., 64., 160.] {
+        for error in [-0.00001, 0., 0.00001] {
+            let pose = Pose { eye: [32., y + error, 180.], at: [32., y, 0.],
+                up: [0., 1., 0.], ..Default::default() };
+            assert!(pose.view().yaw.abs() < 1e-5);
+        }
+    }
+    let rotated = Pose { eye: [0., 0., 180.], up: [-1., 0., 0.], ..Default::default() };
+    assert!((rotated.view().yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
 }

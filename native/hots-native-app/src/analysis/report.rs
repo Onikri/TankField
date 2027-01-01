@@ -274,7 +274,7 @@ fn head(ui: &mut egui::Ui, open: &mut Open, faces: &Faces, p: &Palette, said: &m
                 let (text, color) = match open.report.winner {
                     0 => ("", p.text_tertiary),
                     winner if winner == side => ("победа", p.success),
-                    _ => ("поражение", p.text_tertiary),
+                    _ => ("поражение", p.danger),
                 };
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(82.0, 38.0), Sense::hover());
                 let rect = rect.with_max_x(rect.right() - 6.0);
@@ -433,10 +433,31 @@ fn sides(ui: &mut egui::Ui, report: &Report, wanted: impl Fn(&Metric) -> bool, p
         }
         for (own, other, align) in [(of(0), of(1), Align2::LEFT_CENTER), (of(1), of(0), Align2::RIGHT_CENTER)] {
             let (font, color) = if is_better(own, other) { (FontId::new(14.0, theme::semibold()), p.text) } else { (FontId::proportional(14.0), p.text_secondary) };
-            line(ui.painter(), rect, &own.map_or("нет данных".to_owned(), |v| told(v, metric.unit)), font, color, align);
+            let value = if metric.id=="objective_average" {
+                own.map_or_else(|| "—".to_owned(), |v| if v<100. {format!("{v:.1}").replace('.',",")} else {told(v,metric.unit)})
+            } else {own.map_or_else(||"нет данных".to_owned(), |v| told(v,metric.unit))};
+            line(ui.painter(), rect, &value, font, color, align);
         }
         line(ui.painter(), rect.shrink2(Vec2::new(90.0, 0.0)), &metric.title, FontId::proportional(13.0), p.text_secondary, Align2::CENTER_CENTER);
         explained(response, metric, "Лучшее значение выделено.");
+        if metric.id=="space" {
+            note(ui,"Средняя доля карты, куда команда успевает первой. Например, 51 % означает небольшое преимущество по времени подхода. Подробности во вкладке «Карта».",p);
+        }
+        if metric.id=="objective_average" {
+            if let (Some(a),Some(b))=(of(0),of(1)) {
+                let (name,high,low)=if a>b{("Синие",a,b)}else{("Красные",b,a)};
+                if low>0. && high>low {
+                    note(ui,&format!("{} в среднем на {:.1} % эффективнее",name,(high-low)*100./low).replace('.',","),p);
+                }
+            }
+        }
+        if metric.id=="objective_buildings" {
+            if let (Some(a),Some(b))=(of(0),of(1)){
+                let (name,high,low)=if a>b{("Синие",a,b)}else{("Красные",b,a)};
+                let how=if a==b{"Урон сторон одинаков".to_owned()}else if low==0.{format!("Только {} нанесли урон",name.to_lowercase())}else{format!("{name} нанесли на {:.1} % больше",(high-low)*100./low)};
+                note(ui,&how,p);
+            }
+        }
     }
 }
 
@@ -753,7 +774,7 @@ fn over_the_map(ui: &mut egui::Ui, open: &mut Open, faces: &Faces, p: &Palette) 
         if let Some(space) = report.series.iter().find(|series| series.id == "space") {
             card(ui, p, |ui| {
                 title(ui, "Контроль карты", p);
-                note(ui, "Какую часть проходимой земли синие занимают раньше красных. Выше половины карта за синими.", p);
+                note(ui, "Каждые 0,5 с сравниваем время пути живых героев до каждой проходимой клетки. График показывает долю клеток, до которых синие успевают первыми. Равные результаты исключены. Учитывается скорость верхом, без рывков и телепортации.", p);
                 charts::curve(ui, report, space, Some(50.0), 170.0, " %", p);
             });
             ui.add_space(GAP);

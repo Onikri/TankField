@@ -1,8 +1,8 @@
 # Tank Field
 
-[**Все возможности**](docs/FEATURES.md) · [Русский](docs/RU.md) · [English](docs/EN.md) · [Build notes](docs/BUILD.md) · [Для разработчиков](docs/dev/README.md)
+[**Все возможности**](docs/FEATURES.md) · [Русский](docs/RU.md) · [English](docs/EN.md) · [Build notes](docs/BUILD.md) · [Для разработчиков](docs/dev/README.md) · [Файлы и функции](docs/dev/index/README.md)
 
-[**Установить для Windows x64**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.4/TankField-Setup.exe) · [**Portable EXE**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.4/TankField.exe) · [Все файлы / All downloads](https://github.com/Onikri/TankField/releases/latest)
+[**Установить для Windows x64**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.5/TankField-Setup.exe) · [**Portable EXE**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.5/TankField.exe) · [Все файлы / All downloads](https://github.com/Onikri/TankField/releases/latest)
 
 Tank Field помогает разбирать матчи Heroes of the Storm, отрабатывать игровые ситуации и создавать собственные сценарии и карты. Для запуска нужна установленная игра.
 
@@ -11,6 +11,14 @@ Tank Field is a fan project for reviewing Heroes of the Storm replays, practicin
 [Трейлер на русском](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.1/TankField-ru.mp4) · [English trailer](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.1/TankField-en.mp4)
 
 ![Tank Field](docs/Eclipse.png)
+
+## Что изменилось в Alpha 5
+
+* В **F9** появились значки атак и способностей, прокрутка и сравнение урона и лечения с прошлой попыткой.
+* В разборе матча видно, как команды использовали объекты на 15 картах. Сравните итог за матч, число активаций и средний результат за одну активацию. Рядом с «Открыть разбор» нажмите кнопку со стрелкой, чтобы обновить старый отчёт.
+* Изменились полосы здоровья при отдалении камеры, скрытие эффектов и поведение разметки при перетаскивании карты.
+
+[Как читать контроль карты и урон по зданиям](docs/FEATURES.md#контроль-карты-и-урон-по-зданиям)
 
 ## Боевой счётчик и манекены
 
@@ -27,7 +35,7 @@ Tank Field is a fan project for reviewing Heroes of the Storm replays, practicin
 
 [Подробное описание всех режимов, инструментов и ограничений](docs/FEATURES.md)
 
-### Установка Alpha 4
+### Установка Alpha 5
 
 Закройте старый клиент. При первой установке выберите папку, ярлыки, локальную инструкцию и тему. Обновление сохраняет папку и настройки. Для переноса сначала удалите прежнюю установку через параметры Windows. Пользовательские данные останутся в профиле.
 

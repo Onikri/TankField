@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 const M: Module = Module::Macro;
 
 pub fn tell(c: &Context, out: &mut Report) {
+    objective_buildings(c,out);
     soak(c, out);
     camps(c, out);
     idle(c, out);
@@ -133,4 +134,358 @@ fn waves(c: &Context, out: &mut Report) {
         }
     }
     out.teams(M, Outline { id: "wave_forward", title: "Волны на чужой половине", about: "Доля времени, когда крипы встречались на половине линии, принадлежащей врагу.", unit: Unit::Percent, better: Better::More, main: false }, |t| percent(held[t as usize][0], held[t as usize][1]));
+}
+fn objective_rates(
+    out: &mut Report,
+    total: [f64; 2],
+    counts: [usize; 2],
+    labels: (&'static str, &'static str),
+) {
+    if counts == [0, 0] {
+        return;
+    }
+    out.teams(M, Outline {
+        id:"objective_uses", title:labels.0,
+        about:"Одна активация на нескольких линиях считается один раз. На Браксисе и в Копях учитываются обе стороны.",
+        unit:Unit::Count,better:Better::More,main:true
+    },|t|Some(counts[t as usize] as f64));
+    out.teams(M, Outline {
+        id:"objective_average", title:labels.1,
+        about:"Итог команды за матч, делённый на число активаций. Включены активации без урона. Прочерк означает, что объект не использовали.",
+        unit:Unit::Count,better:Better::More,main:true
+    },|t| {let i=t as usize; (counts[i]>0).then(||total[i]/counts[i] as f64)});
+}
+
+fn activations(
+    game: &crate::source::Game,
+    deliveries: &[HashSet<u32>; 2],
+) -> ([usize; 2], (&'static str, &'static str)) {
+    let mut counts = [0usize; 2];
+    let mut labels = ("Захваты объекта", "Средний урон за захват");
+    for s in &game.stats {
+        let field = match s.name.as_str() {
+            "SkyTempleCaptured"
+            | "GhostShipCaptured"
+            | "SoulEatersSpawned"
+            | "DragonKnightActivated" => "TeamID",
+            "RavenCurseActivated" => {
+                labels = ("Проклятия", "Средний урон за проклятие");
+                "TeamID"
+            }
+            "Immortal Defeated" | "Infernal Shrine Captured" => "Winning Team",
+            "VolskayaCapturePointComplete" => "WinningTeam",
+            "HauntedMinesGolemsSpawned" => {
+                labels = ("Призвано големов", "Средний урон за голема");
+                "TeamID"
+            }
+            "WarheadJunctionNukeFired" => {
+                labels = ("Ядерные удары", "Средний урон за запуск");
+                "OwningTeam"
+            }
+            "BraxisHoldoutMapEventComplete" => {
+                labels = ("Волны зергов", "Средний урон за волну");
+                counts[0] += 1;
+                counts[1] += 1;
+                continue;
+            }
+            _ => continue,
+        };
+        // A temple going neutral also emits SkyTempleCaptured (TeamID 0).
+        if let side @ 1..=2 = s.number(field) as usize {
+            counts[side - 1] += 1;
+        }
+    }
+    if counts == [0, 0] {
+        let mut waves = [HashSet::new(), HashSet::new()];
+        for u in &game.units {
+            if matches!(
+                u.kind.as_str(),
+                "AllianceCavalry" | "HordeCavalry" | "GardenTerror"
+            ) && matches!(u.player, 11 | 12)
+            {
+                waves[(u.player - 11) as usize].insert(u.at);
+            }
+        }
+        counts = waves.each_ref().map(HashSet::len);
+    }
+    if deliveries.iter().any(|d| !d.is_empty()) {
+        counts = deliveries.each_ref().map(HashSet::len);
+        labels = ("Доставлено грузов", "Средний урон за доставку");
+    }
+    (counts, labels)
+}
+
+// Damage actually applied to buildings. A temple's weapon can have a neutral
+// owner. Credit it to the opposing side of the struck building.
+fn objective_buildings(c: &Context, out: &mut Report) {
+    let rec = c.rec;
+    let game = &rec.source.game;
+    if game.named("Altar Captured").next().is_some() {
+        let mut shots = [0.; 2];
+        let mut altars = [0; 2];
+        for s in game.named("Altar Captured") {
+            if let side @ 1..=2 = s.number("Firing Team") as usize {
+                altars[side - 1] += 1;
+                shots[side - 1] += 1. + s.number("Towns Owned");
+            }
+        }
+        out.teams(M, Outline {
+            id: "objective_altar_shots", title: "Выстрелы алтарей по цитадели",
+            about: "За захват алтаря один выстрел плюс по одному за каждую колокольню команды. Без босса, сапёров и обстрела за шесть башен.",
+            unit: Unit::Count, better: Better::More, main: true,
+        }, |t| Some(shots[t as usize]));
+        objective_rates(
+            out,
+            shots,
+            altars,
+            ("Захвачено алтарей", "Среднее число выстрелов за алтарь"),
+        );
+        return;
+    }
+    // Only the pushing form belongs here. Neutral defenders and duel units
+    // share several name prefixes with the units that attack buildings.
+    const OBJECTIVES: &[(&str, &[&str], &[&str])] = &[
+        (
+            "Урон бессмертных",
+            &["BossDuelLanerHeaven", "BossDuelLanerHell"],
+            &[
+                "BossDuelLaner",
+                "LanerAngelWeapon",
+                "LanerDemonWeapon",
+                "AngelicExplosionsLaner",
+                "AngelicCleaveLaner",
+                "DemonicExplosionsLaner",
+                "DemonicCleaveLaner",
+            ],
+        ),
+        (
+            "Урон карателей",
+            &["MercPunisherLaner"],
+            &["MercPunisher", "Punisher"],
+        ),
+        (
+            "Урон зергов",
+            &[
+                "ZergZergling",
+                "ZergBaneling",
+                "ZergHydralisk",
+                "ZergGuardian",
+                "ZergUltralisk",
+            ],
+            &["Zerg"],
+        ),
+        (
+            "Урон кавалерии",
+            &["AllianceCavalry", "HordeCavalry"],
+            &[
+                "AllianceCavalry",
+                "HordeCavalry",
+                "AllianceSuperCavalry",
+                "HordeSuperCavalry",
+            ],
+        ),
+        (
+            "Урон ткачей и пауков",
+            &["SoulEater", "SoulEaterMinion"],
+            &["SoulEater"],
+        ),
+        (
+            "Урон ужасов сада",
+            &["GardenTerror", "OvergrowthPlant"],
+            &["GardenTerror", "OvergrowthPlant"],
+        ),
+        (
+            "Урон могильных големов",
+            &["UnderworldSummonedBoss", "UnderworldSummonedBossBody"],
+            &["UnderworldSummonedBoss"],
+        ),
+        (
+            "Урон рыцаря-дракона",
+            &["VehicleDragon"],
+            &["VehicleDragon", "DragonKnight", "DragonFireBreath"],
+        ),
+        (
+            "Урон «Триглава»",
+            &[
+                "VolskayaVehicle",
+                "VolskayaVehicleGunner",
+                "VolskayaVehicleSkyLaserMoverUnit",
+            ],
+            &["VolskayaVehicle"],
+        ),
+        (
+            "Урон ядерных ударов",
+            &[
+                "NukeSilo",
+                "MapMechanicNukeSilo",
+                "NukeTargetMinimapIconUnit",
+            ],
+            &[
+                "NukeOuterImpact",
+                "NukeInnerImpact",
+                "NukeStructure",
+                "NukeCenterImpact",
+            ],
+        ),
+        (
+            "Урон обстрела Черносерда",
+            &["GhostShipBeacon"],
+            &["BattleshipBombard"],
+        ),
+        (
+            "Урон от доставки груза",
+            &["Payload_Neutral"],
+            &["Payload_Attack"],
+        ),
+    ];
+    let kinds: HashSet<_> = game.units.iter().map(|u| u.kind.as_str()).collect();
+    let direct = OBJECTIVES
+        .iter()
+        .find(|(_, units, _)| units.iter().any(|id| kinds.contains(id)))
+        // Tracker names sometimes differ from the engine catalog. Fall back
+        // to the weapon recorded by the simulation for this match.
+        .or_else(|| {
+            OBJECTIVES.iter().find(|(_, _, effects)| {
+                rec.effects
+                    .iter()
+                    .any(|name| effects.iter().any(|prefix| name.starts_with(prefix)))
+            })
+        });
+    let sources: HashSet<_> = game
+        .units
+        .iter()
+        .filter(|u| direct.is_some_and(|(_, units, _)| units.contains(&u.kind.as_str())))
+        .map(|u| u.tag)
+        .collect();
+    let temple = game.named("SkyTempleActivated").next().is_some()
+        || game.named("SkyTempleShotsFired").next().is_some();
+    let curses: Vec<_> = game
+        .named("RavenCurseActivated")
+        .filter_map(|s| match s.number("TeamID") as u8 {
+            team @ 1..=2 => Some((s.at, team - 1)),
+            _ => None,
+        })
+        .collect();
+    if direct.is_none()
+        && !temple
+        && curses.is_empty()
+        && game.named("TributeCollected").next().is_none()
+    {
+        return;
+    }
+    let buildings: HashMap<_, _> = rec.structures.iter().map(|u| (u.tag, u.team)).collect();
+    let troops: HashSet<_> = game
+        .units
+        .iter()
+        .filter(|u| {
+            rec.source
+                .catalog
+                .units
+                .get(&u.kind)
+                .is_some_and(|k| k.has("Minion") || k.has("Merc"))
+        })
+        .map(|u| u.tag)
+        .collect();
+    let mut identified = false;
+    let payloads: Vec<_> = game
+        .units
+        .iter()
+        .filter(|u| u.kind == "Payload_Neutral")
+        .map(|u| u.at)
+        .collect();
+    let mut deliveries = [HashSet::new(), HashSet::new()];
+    let mut total = [0.; 2];
+    for d in &rec.damage {
+        let Some(&victim) = buildings.get(&d.victim) else {
+            continue;
+        };
+        if d.amount <= 0. {
+            continue;
+        }
+        let team = 1 - victim;
+        if let Some((_, _, effects)) = direct {
+            let effect = rec
+                .effects
+                .get(d.effect as usize)
+                .map(String::as_str)
+                .unwrap_or("");
+            if !sources.contains(&d.source)
+                && !effects.iter().any(|prefix| effect.starts_with(prefix))
+            {
+                continue;
+            }
+            if rec.team(d.player).is_some_and(|side| side != team) {
+                continue;
+            }
+            if effect.starts_with("Payload_Attack") {
+                // All volleys belong to the same payload until the next spawn.
+                if let Some(at) = payloads.iter().copied().filter(|at| *at <= d.tick).max() {
+                    deliveries[team as usize].insert(at);
+                }
+            }
+            identified = true;
+        } else if temple {
+            let Some(name) = rec.effects.get(d.effect as usize) else {
+                continue;
+            };
+            if !name.starts_with("LuxoriaTempleStage") || !name.ends_with("WeaponDamage") {
+                continue;
+            }
+        } else {
+            // Projectiles can arrive after their shooter has despawned.
+            let troop_hit = rec.effects.get(d.effect as usize).is_some_and(|id| {
+                id.strip_suffix("WeaponDamage").is_some_and(|name| {
+                    matches!(
+                        name,
+                        "RangedMinion" | "WizardMinion" | "FootmanMinion" | "CatapultMinion"
+                    ) || rec
+                        .source
+                        .catalog
+                        .units
+                        .get(name)
+                        .is_some_and(|k| k.has("Minion") || k.has("Merc"))
+                })
+            });
+            if rec.team(d.player) != Some(team)
+                || !(index(d.player).is_some() || troops.contains(&d.source) || troop_hit)
+            {
+                continue;
+            }
+            if !curses
+                .iter()
+                .any(|&(at, side)| side == team && d.tick >= at && d.tick - at < 70 * SECOND)
+            {
+                continue;
+            }
+        }
+        total[team as usize] += d.amount as f64;
+    }
+    let (uses, labels) = activations(game, &deliveries);
+    let (title, about) = if let Some((label, _, _)) = direct {
+        // Old replays may lack combat telemetry. Do not imply a measured zero.
+        if !identified && (uses == [0, 0] || rec.damage.is_empty()) {
+            return;
+        }
+        (*label, "Прямой урон объекта по вражеским постройкам за весь матч. Урон сопровождающих героев, наёмников и обычных волн не входит.")
+    } else if temple {
+        (
+            "Урон храмов по постройкам",
+            "Урон выстрелов храмов по зданиям противника. Атаки героев и стражей не входят.",
+        )
+    } else {
+        ("Урон по зданиям за проклятие","Урон героев, войск и наёмников команды, собравшей дары, по вражеским постройкам за 70 секунд после активации. Урон по существам исключён.")
+    };
+    out.teams(
+        M,
+        Outline {
+            id: "objective_buildings",
+            title,
+            about,
+            unit: Unit::Count,
+            better: Better::More,
+            main: true,
+        },
+        |t| Some(total[t as usize]),
+    );
+    objective_rates(out, total, uses, labels);
 }

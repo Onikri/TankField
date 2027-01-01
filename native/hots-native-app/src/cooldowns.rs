@@ -115,6 +115,7 @@ pub fn follow(context: &egui::Context, app: &mut NativeApp) {
         }
     }
     if let Some(engine) = &mut app.engine {
+        engine.ar.load_meter_icons(context,&mut app.runtime_ui_assets);
         engine.cooldowns = all;
     }
 }

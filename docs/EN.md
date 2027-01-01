@@ -1,6 +1,6 @@
 # Tank Field • Alpha guide
 
-[Windows x64 downloads](https://github.com/Onikri/TankField/releases/tag/v0.1.0-alpha.4) · [Русский](RU.md)
+[Windows x64 downloads](https://github.com/Onikri/TankField/releases/tag/v0.1.0-alpha.5) · [Русский](RU.md)
 
 Upgrades reuse the existing folder. Uninstall the previous copy first to relocate it. Your profile is preserved. If annotations disappear, click **2D** at the bottom of the drawing toolbar.
 
@@ -32,3 +32,7 @@ Press **Ctrl+,** and click **Сохранить отчёт об ошибках**
 These experimental binaries are unsigned. Compare the output of `Get-FileHash .\TankField.exe` in PowerShell with SHA256.txt from the release. Settings, maps and cache remain under `%LOCALAPPDATA%\TankField` after uninstalling through Windows Settings. Back up your maps and scenarios before updating.
 
 [Report an issue](https://github.com/Onikri/TankField/issues/new) with your client and game builds, battleground, steps and replay timestamp. Remove personal data before posting screenshots or logs publicly.
+
+## Objective efficiency
+
+Re-analyze older matches. The team comparison covers 15 maps. It divides total structure damage by activations, including zero-damage uses. A dash means no uses. Towers of Doom uses estimated altar shots. Braxis counts waves for both sides. Hanamura groups registered building hits by payload.

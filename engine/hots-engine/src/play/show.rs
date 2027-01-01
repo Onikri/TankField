@@ -110,22 +110,43 @@ unsafe fn is_missile(unit: u64) -> bool {
     let kind = r64(unit + if r8(unit + 0x39) & 0x20 == 0 { 0x18 } else { 0x20 }) & !0x1f;
     kind != 0 && r8(kind + 0xdc + (19 >> 3)) >> (19 & 7) & 1 != 0
 }
+fn attached_effect(name: &[u8], path: &[u8], owned: bool, divine_star: bool) -> bool {
+    let has = |needle: &[u8]| [name, path].iter().any(|s| s.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle)));
+    if has(b"DivineStar") || has(b"Divine_Star") { return divine_star || (owned && has(b"Anduin")) }
+    owned && (has(b"/effects/") || has(br"\effects\") || has(b"_fx_") || has(b"blobshadow") || has(b"shadowblob") || has(b"splatshadow"))
+}
+
 /// The models in the match's scene that are not to be seen, a bit for each player in both: `whole` of these, all that is theirs; `effects`
 /// of these, only what they do. Whose an actor is tells the engine: its scope's player (0x1ab9e30), that is the owner of the scope's unit
 /// (+0x258), or +0x281 for a scope without one. A scope without a unit is that of an effect; what a hero does flies as a unit too, a missile.
-/// What hangs on a unit (a glow, a mark) is in that unit's scope and goes with the unit. (the actor's number, the model, the unit)
-pub(super) unsafe fn of_the_players(whole: u16, effects: u16) -> Vec<(u32, u64, u32)> {
+/// Attached effects can share a unit scope with its body. (the actor's number, the model, the unit)
+pub(super) unsafe fn of_the_players(whole: u16, effects: u16, divine_star: bool) -> Vec<(u32, u64, u32)> {
     let scene = scene_of_the_world();
     if scene == 0 { return Vec::new() }
     actors().filter_map(|(id, actor)| {
+        if r64(actor).wrapping_sub(BASE) == DOODAD { return None }
         let scope = r64(actor + 0x20);
-        if scope == 0 { return None }
-        let unit = r64(scope + 0x258);
-        let player = if unit != 0 { r8(unit + 0x44) } else { r8(scope + 0x281) };
-        if player >= 16 || (whole | effects) >> player & 1 == 0 { return None }
-        if whole >> player & 1 == 0 && unit != 0 && !is_missile(unit) { return None }
+        let unit = if scope == 0 { 0 } else { r64(scope + 0x258) };
+        let player = if unit != 0 { r8(unit + 0x44) } else if scope != 0 { r8(scope + 0x281) } else { 16 };
+        let bit = 1u16.checked_shl(player.into()).unwrap_or(0);
+        let owned = (whole | effects) & bit != 0;
+        if !owned && !divine_star { return None }
         let v = visual(actor)?;
-        (r64(v + 0x1a0) == scene).then(|| (id, v, if unit != 0 { r32(unit + 0x10) } else { 0 }))
+        if r64(v + 0x1a0) != scene { return None }
+        let all = whole & bit != 0;
+        if !all && !(owned && (unit == 0 || is_missile(unit))) {
+            // Impacts and returns may belong to a target's scope. Check the
+            // actor as well as the asset, which may be shared across skins.
+            let record = r64(actor + 0x1f0);
+            let link = if record != 0 { r64(record + 8) } else { 0 };
+            let name = if link == 0 || r64(link + 8) == 0 { &[][..] } else {
+                bytes(r64(link + 8), r32(link + 0x10).min(300) as usize)
+            };
+            let data = r64(v + 0x158);
+            let path = if data == 0 { b"".as_slice() } else { string(r64(data + 0x40)) };
+            if !attached_effect(name, path, owned, divine_star) { return None }
+        }
+        Some((id, v, if all && unit != 0 { r32(unit + 0x10) } else { 0 }))
     }).collect()
 }
 /// The model is still this actor's: numbers are not given twice.
@@ -356,4 +377,14 @@ impl Show {
         self.seen.retain(|id, _| living.contains(id) || { out.write_all(&[3]).and_then(|_| out.write_all(&id.to_le_bytes())).expect("the picture of the match"); false });
         out.flush()
     }
+}
+
+#[test]
+fn attached_visuals_respect_visibility() {
+    assert!(!attached_effect(b"Anduin", b"storm_hero_anduin.m3", true, true));
+    assert!(attached_effect(b"AnduinDivineStarReturn", b"", false, true));
+    assert!(!attached_effect(b"AnduinDivineStarReturn", b"", false, false));
+    assert!(attached_effect(b"", br"Assets\Effects\Glow.m3", true, false));
+    assert!(attached_effect(b"BlobShadow", b"", true, false));
+    assert!(!attached_effect(b"BlobShadow", b"", false, true));
 }
