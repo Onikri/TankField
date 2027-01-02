@@ -942,23 +942,23 @@ What the window shows while the engine starts and opens a map: the program&#x27;
 - [L1104](../../../native/hots-native-app/src/main.rs#L1104) <code>fn probe_game_data() -&gt; Result&lt;String, String&gt;</code> Вызовы и конструкции <code>connect_game, read_range, map_err, to_string, open_casc, open_encoding_table</code>
 - [L1259](../../../native/hots-native-app/src/main.rs#L1259) <code>fn PerformancePreset::frame_interval_ms(self, interacting: bool) -&gt; u64</code>
 - [L1269](../../../native/hots-native-app/src/main.rs#L1269) <code>fn PerformancePreset::label(self) -&gt; &amp;&#x27;static str</code>
-- [L1358](../../../native/hots-native-app/src/main.rs#L1358) <code>fn NativeApp::selected_gameplay_unit_id(&amp;self) -&gt; Option&lt;u32&gt;</code>
-- [L1368](../../../native/hots-native-app/src/main.rs#L1368) <code>fn NativeApp::select_gameplay_unit_id(&amp;mut self, unit_id: u32)</code>
-- [L1376](../../../native/hots-native-app/src/main.rs#L1376) <code>fn NativeApp::new(context: &amp;eframe::CreationContext&lt;&#x27;_&gt;) -&gt; Self</code> Вызовы и конструкции <code>add_to_fonts, set_fonts, load, apply, get_info, unwrap_or_else</code>
-- [L1474](../../../native/hots-native-app/src/main.rs#L1474) <code>fn NativeApp::push_history(&amp;mut self)</code> Вызовы и конструкции <code>saturating_add</code>
-- [L1479](../../../native/hots-native-app/src/main.rs#L1479) <code>fn NativeApp::undo(&amp;mut self)</code> Вызовы и конструкции <code>pop</code>
-- [L1490](../../../native/hots-native-app/src/main.rs#L1490) <code>fn NativeApp::redo(&amp;mut self)</code> Вызовы и конструкции <code>pop</code>
-- [L1501](../../../native/hots-native-app/src/main.rs#L1501) <code>fn NativeApp::commit_mark(&amp;mut self, mark: PlanMark)</code> Вызовы и конструкции <code>clear</code>
-- [L1508](../../../native/hots-native-app/src/main.rs#L1508) <code>fn NativeApp::set_camera_mode(&amp;mut self, mode: CameraMode)</code> Вызовы и конструкции <code>let</code>
-- [L1523](../../../native/hots-native-app/src/main.rs#L1523) <code>fn NativeApp::open_replay(&amp;mut self, path: &amp;str)</code>
-- [L1528](../../../native/hots-native-app/src/main.rs#L1528) <code>fn NativeApp::poll_replay(&amp;mut self, context: &amp;egui::Context)</code> Вызовы и конструкции <code>poll, is_reading, request_repaint_after, from_millis</code>
-- [L1537](../../../native/hots-native-app/src/main.rs#L1537) <code>fn NativeApp::engine_draws(&amp;self) -&gt; bool</code> Вызовы и конструкции <code>is_some</code>
-- [L1543](../../../native/hots-native-app/src/main.rs#L1543) <code>fn NativeApp::fetch_portraits(&amp;mut self, context: &amp;egui::Context)</code> Starts the engine when its picture is wanted, and takes in what it says. The heroes&#x27; portraits the program has no file for (one for other computers has none) come out of the installed game. · Вызовы и конструкции <code>heroes, zip, iter_mut, skip, is_none, handle</code>
-- [L1558](../../../native/hots-native-app/src/main.rs#L1558) <code>fn NativeApp::poll_engine(&amp;mut self, context: &amp;egui::Context)</code> Вызовы и конструкции <code>handed_over, more_letters, send_viewport_cmd, is_none, start, obstacle</code>
-- [L1592](../../../native/hots-native-app/src/main.rs#L1592) <code>fn connect_game() -&gt; Result&lt;ConnectedGame, String&gt;</code> Вызовы и конструкции <code>discover_installation, map_err, to_string, open_storage</code>
-- [L1605](../../../native/hots-native-app/src/main.rs#L1605) <code>fn connect_game() -&gt; Result&lt;ConnectedGame, String&gt;</code>
-- [L1610](../../../native/hots-native-app/src/main.rs#L1610) <code>fn NativeApp::raw_input_hook(&amp;mut self, context: &amp;egui::Context, raw: &amp;mut egui::RawInput)</code> Вызовы и конструкции <code>cfg, put_right, as_mut, filter, hand_over, keys</code>
-- [L1622](../../../native/hots-native-app/src/main.rs#L1622) <code>fn NativeApp::update(&amp;mut self, context: &amp;egui::Context, _frame: &amp;mut eframe::Frame)</code> Вызовы и конструкции <code>wrapping_add, cfg, all, capturing, has_the_keys, busy</code>
+- [L1359](../../../native/hots-native-app/src/main.rs#L1359) <code>fn NativeApp::selected_gameplay_unit_id(&amp;self) -&gt; Option&lt;u32&gt;</code>
+- [L1369](../../../native/hots-native-app/src/main.rs#L1369) <code>fn NativeApp::select_gameplay_unit_id(&amp;mut self, unit_id: u32)</code>
+- [L1377](../../../native/hots-native-app/src/main.rs#L1377) <code>fn NativeApp::new(context: &amp;eframe::CreationContext&lt;&#x27;_&gt;) -&gt; Self</code> Вызовы и конструкции <code>add_to_fonts, set_fonts, load, apply, get_info, unwrap_or_else</code>
+- [L1476](../../../native/hots-native-app/src/main.rs#L1476) <code>fn NativeApp::push_history(&amp;mut self)</code> Вызовы и конструкции <code>saturating_add</code>
+- [L1481](../../../native/hots-native-app/src/main.rs#L1481) <code>fn NativeApp::undo(&amp;mut self)</code> Вызовы и конструкции <code>pop</code>
+- [L1492](../../../native/hots-native-app/src/main.rs#L1492) <code>fn NativeApp::redo(&amp;mut self)</code> Вызовы и конструкции <code>pop</code>
+- [L1503](../../../native/hots-native-app/src/main.rs#L1503) <code>fn NativeApp::commit_mark(&amp;mut self, mark: PlanMark)</code> Вызовы и конструкции <code>clear</code>
+- [L1510](../../../native/hots-native-app/src/main.rs#L1510) <code>fn NativeApp::set_camera_mode(&amp;mut self, mode: CameraMode)</code> Вызовы и конструкции <code>let</code>
+- [L1525](../../../native/hots-native-app/src/main.rs#L1525) <code>fn NativeApp::open_replay(&amp;mut self, path: &amp;str)</code>
+- [L1530](../../../native/hots-native-app/src/main.rs#L1530) <code>fn NativeApp::poll_replay(&amp;mut self, context: &amp;egui::Context)</code> Вызовы и конструкции <code>poll, is_reading, request_repaint_after, from_millis</code>
+- [L1539](../../../native/hots-native-app/src/main.rs#L1539) <code>fn NativeApp::engine_draws(&amp;self) -&gt; bool</code> Вызовы и конструкции <code>is_some</code>
+- [L1545](../../../native/hots-native-app/src/main.rs#L1545) <code>fn NativeApp::fetch_portraits(&amp;mut self, context: &amp;egui::Context)</code> Starts the engine when its picture is wanted, and takes in what it says. The heroes&#x27; portraits the program has no file for (one for other computers has none) come out of the installed game. · Вызовы и конструкции <code>heroes, zip, iter_mut, skip, is_none, handle</code>
+- [L1560](../../../native/hots-native-app/src/main.rs#L1560) <code>fn NativeApp::poll_engine(&amp;mut self, context: &amp;egui::Context)</code> Вызовы и конструкции <code>handed_over, more_letters, send_viewport_cmd, is_none, start, obstacle</code>
+- [L1594](../../../native/hots-native-app/src/main.rs#L1594) <code>fn connect_game() -&gt; Result&lt;ConnectedGame, String&gt;</code> Вызовы и конструкции <code>discover_installation, map_err, to_string, open_storage</code>
+- [L1607](../../../native/hots-native-app/src/main.rs#L1607) <code>fn connect_game() -&gt; Result&lt;ConnectedGame, String&gt;</code>
+- [L1612](../../../native/hots-native-app/src/main.rs#L1612) <code>fn NativeApp::raw_input_hook(&amp;mut self, context: &amp;egui::Context, raw: &amp;mut egui::RawInput)</code> Вызовы и конструкции <code>cfg, put_right, as_mut, filter, hand_over, keys</code>
+- [L1624](../../../native/hots-native-app/src/main.rs#L1624) <code>fn NativeApp::update(&amp;mut self, context: &amp;egui::Context, _frame: &amp;mut eframe::Frame)</code> Вызовы и конструкции <code>wrapping_add, cfg, all, capturing, has_the_keys, busy</code>
 
 ## [native/hots-native-app/src/map_editor/alive.rs](../../../native/hots-native-app/src/map_editor/alive.rs)
 

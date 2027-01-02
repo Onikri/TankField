@@ -82,3 +82,18 @@ pub fn clock(tick: u32, gates: u32) -> String { let s = (tick as i64 - gates as 
 pub fn percent(part: f64, whole: f64) -> Option<f64> { (whole > 0.0).then(|| 100.0 * part / whole) }
 pub fn mean(all: &[f64]) -> Option<f64> { (!all.is_empty()).then(|| all.iter().sum::<f64>() / all.len() as f64) }
 pub fn median(all: &[f64]) -> Option<f64> { let mut a = all.to_vec(); a.sort_by(f64::total_cmp); (!a.is_empty()).then(|| (a[(a.len() - 1) / 2] + a[a.len() / 2]) / 2.0) }
+
+// SPDX-License-Identifier: CPAL-1.0
+// The contents of this file are subject to the Common Public Attribution License Version 1.0 (the
+// "License"); you may not use this file except in compliance with the License. You may obtain a
+// copy of the License at https://github.com/Onikri/TankField/blob/main/LICENSE. The License is
+// based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have been added to cover
+// use of software over a computer network and provide for limited attribution for the Original
+// Developer. In addition, Exhibit A has been modified to be consistent with Exhibit B.
+// Software distributed under the License is distributed on an "AS IS" basis, WITHOUT WARRANTY OF
+// ANY KIND, either express or implied. See the License for the specific language governing rights
+// and limitations under the License.
+// The Original Code is Tank Field (the original project code by Onikri).
+// The Initial Developer of the Original Code is Onikri.
+// All portions of the code written by Onikri are Copyright (c) 2026-2027 Onikri.
+// All Rights Reserved.

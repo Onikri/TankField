@@ -24,3 +24,18 @@ set "FLAGS=target.x86_64-pc-windows-msvc.rustflags=['-C','target-feature=+crt-st
 cargo rustc --release -p tank-field-native --bin tank-field-native --features standalone --target x86_64-pc-windows-msvc --config "%FLAGS%" -- --extern "hots_play=%TANK_FIELD_ENGINE%\libhots_play.rlib" -L "dependency=%TANK_FIELD_ENGINE%\deps" || exit /b 1
 copy /y "%CARGO_TARGET_DIR%\x86_64-pc-windows-msvc\release\tank-field-native.exe" .codex-local\standalone\TankField.exe >nul
 for %%f in (.codex-local\standalone\TankField.exe) do echo TankField.exe: %%~zf bytes
+
+rem SPDX-License-Identifier: CPAL-1.0
+rem The contents of this file are subject to the Common Public Attribution License Version 1.0 (the
+rem "License"); you may not use this file except in compliance with the License. You may obtain a
+rem copy of the License at https://github.com/Onikri/TankField/blob/main/LICENSE. The License is
+rem based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have been added to cover
+rem use of software over a computer network and provide for limited attribution for the Original
+rem Developer. In addition, Exhibit A has been modified to be consistent with Exhibit B.
+rem Software distributed under the License is distributed on an "AS IS" basis, WITHOUT WARRANTY OF
+rem ANY KIND, either express or implied. See the License for the specific language governing rights
+rem and limitations under the License.
+rem The Original Code is Tank Field (the original project code by Onikri).
+rem The Initial Developer of the Original Code is Onikri.
+rem All portions of the code written by Onikri are Copyright (c) 2026-2027 Onikri.
+rem All Rights Reserved.

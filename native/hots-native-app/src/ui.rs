@@ -1613,6 +1613,58 @@ fn shortcuts_window(context: &egui::Context, app: &NativeApp) {
 
 // ───────────────────────────── settings ─────────────────────────────
 
+
+/// A non-interactive launch credit. It stays above the map and never takes input.
+pub(crate) fn launch_credit(context: &egui::Context, app: &mut NativeApp) {
+    if context.input(|i| i.viewport().minimized.unwrap_or(false)) { return; }
+    let elapsed = app.credit_started.get_or_insert_with(std::time::Instant::now).elapsed().as_secs_f32();
+    if elapsed >= 6.0 { return; }
+    let bounds = context.content_rect();
+    let scale = ((bounds.width() - 24.0) / 416.0).clamp(0.55, 1.0);
+    let at = Pos2::new(bounds.center().x, bounds.top() + (bounds.height() * 0.16).clamp(70.0, 144.0));
+    let rect = Rect::from_center_size(at, Vec2::new(416.0, 108.0) * scale);
+    let mut paint = context.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("launch credit")));
+    paint.set_opacity(((6.0 - elapsed) / 0.4).clamp(0.0, 1.0));
+    paint.rect_filled(rect.translate(Vec2::new(0.0, 4.0)), 14.0, Color32::from_black_alpha(54));
+    paint.rect_filled(rect, 14.0, Color32::from_rgb(28, 24, 25));
+    paint.rect_stroke(rect, 14.0, Stroke::new(1.0, Color32::from_rgb(88, 75, 76)), egui::StrokeKind::Inside);
+    let left = rect.left() + 26.0 * scale;
+    paint.rect_filled(Rect::from_min_size(rect.left_top() + Vec2::new(12.0, 20.0) * scale,
+        Vec2::new(3.0, 68.0) * scale), 1.5, Color32::from_rgb(208, 58, 52));
+    let row = |dy: f32, text: &str, size: f32, color: Color32| {
+        paint.text(Pos2::new(left, at.y + dy * scale), Align2::LEFT_CENTER, text,
+            egui::FontId::proportional(size * scale), color);
+    };
+    row(-26.0, "Tank Field by Onikri", 23.0, Color32::WHITE);
+    row(3.0, "Copyright (c) 2026-2027 Onikri", 15.0, Color32::from_rgb(232, 224, 219));
+    row(26.0, "https://github.com/Onikri/TankField", 14.0, Color32::from_rgb(212, 203, 198));
+    context.request_repaint_after(std::time::Duration::from_millis(if elapsed > 5.5 { 16 } else { 100 }));
+}
+
+/// Keep both licenses accessible in the portable executable without external files.
+fn project_license(ui: &mut egui::Ui) {
+    let id = egui::Id::new("project license open");
+    let mut open = ui.ctx().data(|d| d.get_temp::<bool>(id).unwrap_or_default());
+    ui.add_space(12.0);
+    if kit::button(ui, Some(icons::INFO), "О программе и лицензия", false).clicked() { open = true; }
+    if open {
+        kit::window(icons::INFO, "О программе", "license dialog")
+            .open(&mut open).default_size([660.0, 500.0]).vscroll(true).show(ui.ctx(), |ui| {
+                ui.heading("Tank Field by Onikri");
+                ui.label("Alpha 7.2   ·   Copyright (c) 2026-2027 Onikri");
+                ui.hyperlink("https://github.com/Onikri/TankField");
+                ui.separator();
+                ui.label("Исходный код Tank Field этой версии доступен по лицензии CPAL-1.0. Условия показа авторства указаны в разделе 14 и приложении B.");
+                ui.hyperlink_to("Исходный код Alpha 7.2", "https://github.com/Onikri/TankField/tree/v0.1.0-alpha.7.2");
+                ui.label("Сторонние компоненты сохраняют свои лицензии. Права на материалы Blizzard не предоставляются.");
+                ui.collapsing("CascLib", |ui| { ui.label(include_str!("../../../tools/community/CascLib-LICENSE.txt")); });
+                ui.separator();
+                ui.label(egui::RichText::new(include_str!("../../../tools/community/CPAL-1.0.txt")).size(14.0));
+            });
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(id, open));
+}
+
 pub fn settings_workspace(context: &egui::Context, app: &mut NativeApp) {
     let before = (
         app.render_backend_preference,
@@ -1699,6 +1751,7 @@ pub fn settings_workspace(context: &egui::Context, app: &mut NativeApp) {
                             });
                         }
                     }
+                    project_license(ui);
                     crate::diagnostics::panel(ui);
                 });
                 ui.add_space(12.0);
@@ -2675,3 +2728,18 @@ fn format_time(seconds: f32) -> String {
     let total = seconds.max(0.0).round() as u32;
     format!("{:02}:{:02}", total / 60, total % 60)
 }
+
+// SPDX-License-Identifier: CPAL-1.0
+// The contents of this file are subject to the Common Public Attribution License Version 1.0 (the
+// "License"); you may not use this file except in compliance with the License. You may obtain a
+// copy of the License at https://github.com/Onikri/TankField/blob/main/LICENSE. The License is
+// based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have been added to cover
+// use of software over a computer network and provide for limited attribution for the Original
+// Developer. In addition, Exhibit A has been modified to be consistent with Exhibit B.
+// Software distributed under the License is distributed on an "AS IS" basis, WITHOUT WARRANTY OF
+// ANY KIND, either express or implied. See the License for the specific language governing rights
+// and limitations under the License.
+// The Original Code is Tank Field (the original project code by Onikri).
+// The Initial Developer of the Original Code is Onikri.
+// All portions of the code written by Onikri are Copyright (c) 2026-2027 Onikri.
+// All Rights Reserved.

@@ -9,3 +9,5 @@ portable-dist/
 *.env
 __pycache__/
 native/*.txt
+/site/lab/game-assets/tactical-map/replay-engine/heroes-97605/plan-hero-catalog.json
+/site/lab/game-assets/tactical-map/replay-engine/talents-97039/manifest.json

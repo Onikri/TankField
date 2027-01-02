@@ -12,7 +12,7 @@ The Windows client uses the existing `windows` crate with the `Win32_Media_Audio
 
 Use a short checkout path on Windows, Rust stable x64 MSVC (1.88 or later), Python 3.11, Git, Visual Studio 2022 Build Tools with Desktop C++ and Windows SDK 10. The batch script assumes the default Build Tools location. Install NSIS 3 with makensis on PATH for the optional installer.
 
-The source snapshot includes the native client, simulation, replay analysis, room server and editors. The private development workspace, game installation, local cache and server configuration are excluded. This alpha is **not a source-only bootstrap**. Download the [Alpha 1 standalone EXE](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.1/TankField.exe) to your Downloads folder. The preparation step checks the exact file hash and copies the packaged engine tables from that build without running it. Do not use the setup program for this step.
+The source snapshot includes the native client, simulation, replay analysis, room server and editors. The private development workspace, game installation, local cache and server configuration are excluded. This alpha is **not a source-only bootstrap**. Download the [Alpha 7.1 standalone EXE](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.7.1/TankField.exe) to your Downloads folder. The preparation step checks the exact file hash and copies the engine tables and both UI catalogs (heroes and talents) from that build without running it. Do not use the setup program for this step.
 
 ## PowerShell from the checkout root
 
@@ -35,3 +35,7 @@ The client is written to `.codex-local/standalone/TankField.exe`. To package a b
 * [CascLib notice](CascLib-LICENSE.txt)
 
 Please keep issues focused on this alpha. Do not upload game data, personal replays or credentials to public issues.
+
+## Release packaging and attribution
+
+The client embeds both texts from `tools/community`. Keep `CPAL-1.0.txt` identical to [LICENSE](../LICENSE) and `CascLib-LICENSE.txt` identical to [the third-party notice](CascLib-LICENSE.txt). Setup displays CPAL and installs both files even when the guide is disabled. Compare the graphical startup notices with [Exhibit B](../NOTICE). Preserve the notices in source distributions, document changes, provide the corresponding covered source under CPAL and identify its location in the binary distribution. Review Sections 3, 14 and 15 before distribution or external deployment.

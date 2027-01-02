@@ -1,23 +1,12 @@
-## Tank Field • Alpha 7.1
+## Tank Field • Alpha 7.2
 
-[Скачать установщик](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.7.1/TankField-Setup.exe) · [Portable EXE](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.7.1/TankField.exe)
+[Скачать установщик](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.7.2/TankField-Setup.exe) · [Portable EXE](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.7.2/TankField.exe)
 
-Спасибо всем, кто прислал примеры проблем с управлением и звуком. В этом обновлении я исправил несколько вещей, которые мешали тренироваться.
+В Alpha 7.2 я добавил подпись **Tank Field by Onikri** при запуске клиента и в установщике. В настройках появился раздел «О программе и лицензия». Там можно прочитать условия и открыть исходный код именно этой сборки. Собственный код проекта теперь распространяется по CPAL 1.0. Предыдущие разрешения MIT сохраняются.
 
-* **S и H** останавливают героя даже при зажатой правой кнопке мыши. Повторное назначение основной клавиши сохраняет запасную.
-* **Пробел и Tab** больше не активируют случайные кнопки интерфейса при переключении таблицы. Короткое нажатие пробела возвращает камеру к герою.
-* **Полный экран.** Чтобы вернуть игровой ракурс, нажмите на видеокамеру справа вверху или выберите «Вернуть игровую камеру» в меню Esc.
-* **Звук.** Я убрал лишнее ожидание в 200 мс и перевёл вывод на WASAPI, чтобы уменьшить задержку и прерывания. Если звук по-прежнему дрожит, напишите, на каком устройстве и в какой момент это происходит.
+Alpha 7.2 shows **Tank Field by Onikri** at startup and in Setup. Settings now includes the licenses and a link to this build’s source. Tank Field’s original code is now licensed under CPAL 1.0. Previous MIT grants remain valid.
 
-Закройте клиент перед обновлением. Установщик сохраняет настройки. Если пользуетесь переносимой версией, замените TankField.exe.
-
-### English
-
-Thanks for reporting the input and audio problems. Stop and Hold now interrupt held right-click movement. Reassigning the primary key preserves your second binding. Switching the scoreboard with Tab and pressing Space no longer triggers stray button clicks. Tap Space to center on your hero. In full screen, use the video camera icon or the Esc menu to restore the game view.
-
-Audio now uses shared-mode WASAPI with a WinMM fallback. I removed the extra 200 ms prebuffer to reduce delay and dropouts. If you still hear gaps, please include your audio device and the replay timestamp in your report.
-
-Close the client before updating. Run the installer or replace the portable executable. Your settings are preserved.
+[Исходный код / Source](https://github.com/Onikri/TankField/tree/v0.1.0-alpha.7.2) · [CPAL 1.0](https://github.com/Onikri/TankField/blob/v0.1.0-alpha.7.2/LICENSE) · [Указание авторства / Attribution](https://github.com/Onikri/TankField/blob/v0.1.0-alpha.7.2/NOTICE)
 
 Для Windows x64 с установленной Heroes of the Storm. Выберите **TankField-Setup.exe** для установки или **TankField.exe** для запуска без установки. В архиве **TankField-Community.zip** есть установщик и письмо сообществу. Сборка без цифровой подписи. Сетевые функции пока экспериментальные.
 

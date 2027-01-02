@@ -2,7 +2,7 @@
 
 [**Все возможности**](docs/FEATURES.md) · [Русский](docs/RU.md) · [English](docs/EN.md) · [Build notes](docs/BUILD.md) · [Для разработчиков](docs/dev/README.md) · [Файлы и функции](docs/dev/index/README.md)
 
-[**Установить для Windows x64**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.7.1/TankField-Setup.exe) · [**Portable EXE**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.7.1/TankField.exe) · [Все файлы / All downloads](https://github.com/Onikri/TankField/releases/latest)
+[**Установить для Windows x64**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.7.2/TankField-Setup.exe) · [**Portable EXE**](https://github.com/Onikri/TankField/releases/download/v0.1.0-alpha.7.2/TankField.exe) · [Все файлы / All downloads](https://github.com/Onikri/TankField/releases/latest)
 
 Tank Field помогает разбирать матчи Heroes of the Storm, отрабатывать игровые ситуации и создавать собственные сценарии и карты. Для запуска нужна установленная игра.
 
@@ -12,7 +12,11 @@ Tank Field is a fan project for reviewing Heroes of the Storm replays, practicin
 
 ![Tank Field](docs/Eclipse.png)
 
-## Что изменилось в Alpha 7.1
+## Что изменилось в Alpha 7.2
+
+При запуске клиента и установщика видно имя автора Onikri. В клиенте откройте «Настройки» → «О программе и лицензия», чтобы прочитать условия CPAL 1.0 и перейти к [исходникам этой версии](https://github.com/Onikri/TankField/tree/v0.1.0-alpha.7.2). Это работает и в переносной сборке.
+
+## Управление и звук в Alpha 7.1
 
 * **Остановка героя.** В песочнице S и H отменяют движение, даже если правая кнопка мыши остаётся зажатой. Повторное назначение основной клавиши сохраняет запасную.
 * **Камера.** Короткое нажатие пробела возвращает камеру к герою. В полноэкранном режиме обычный ракурс можно вернуть кнопкой с видеокамерой вверху справа или через меню Esc.
@@ -45,7 +49,7 @@ Tank Field is a fan project for reviewing Heroes of the Storm replays, practicin
 
 [Подробное описание всех режимов, инструментов и ограничений](docs/FEATURES.md)
 
-### Установка Alpha 7.1
+### Установка Alpha 7.2
 
 Закройте старый клиент. При первой установке выберите папку, ярлыки, локальную инструкцию и тему. Обновление сохраняет папку и настройки. Для переноса сначала удалите прежнюю установку через параметры Windows. Пользовательские данные останутся в профиле.
 
@@ -75,6 +79,10 @@ Unofficial community project. Not affiliated with Blizzard Entertainment. Game a
 
 ## Лицензия / License
 
-Собственный код Tank Field распространяется по [лицензии MIT](LICENSE). При распространении копий или существенных частей кода сохраняйте уведомление об авторских правах и текст лицензии. Сторонние компоненты сохраняют свои лицензии, включая [CascLib](docs/CascLib-LICENSE.txt). Лицензия проекта не предоставляет прав на материалы Blizzard.
+С Alpha 7.2 собственный код Tank Field распространяется по [CPAL 1.0](LICENSE). При каждом запуске графического клиента и установщика показывайте [сведения об авторе Onikri](NOTICE) согласно разделу 14 и приложению B. При распространении сборок указывайте, где взять соответствующий исходный код. Условия для сетевого использования описаны в разделе 15.
 
-Tank Field’s original code is available under the [MIT License](LICENSE). Include the copyright and permission notices in all copies or substantial portions of the software. Third-party components retain their own licenses, including [CascLib](docs/CascLib-LICENSE.txt). The project license grants no rights to Blizzard assets.
+Starting with Alpha 7.2, Tank Field's original code is licensed under [CPAL 1.0](LICENSE). Prominently display the [Onikri attribution](NOTICE) on each graphical launch, including the client and installer. See Section 14 and Exhibit B. Tell recipients of binaries how to obtain the corresponding source. Section 15 covers external deployment.
+
+[Ранее опубликованный код MIT / Prior MIT grant](https://github.com/Onikri/TankField/blob/1c9bc64/LICENSE) остаётся доступен на прежних условиях. Сторонние компоненты, включая [CascLib](docs/CascLib-LICENSE.txt), сохраняют свои лицензии. Права на материалы Blizzard не предоставляются.
+
+Earlier MIT grants remain valid. Third-party components including [CascLib](docs/CascLib-LICENSE.txt) retain their licenses. No rights to Blizzard assets are granted.

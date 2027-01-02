@@ -1293,6 +1293,7 @@ struct NativeApp {
     workspace: Workspace,
     theme: theme::Theme,
     _game: Result<ConnectedGame, String>,
+    credit_started: Option<std::time::Instant>,
     frame_counter: u64,
     fps_window_started: Instant,
     /// Start of the previous UI frame painted while a map was loading.
@@ -1404,6 +1405,7 @@ impl NativeApp {
             workspace: Workspace::Tactics,
             theme,
             _game: connect_game(),
+            credit_started: None,
             frame_counter: 0,
             fps_window_started: Instant::now(),
             fps_window_frames: 0,
@@ -1639,6 +1641,7 @@ impl eframe::App for NativeApp {
             self.fps_window_started = Instant::now();
             self.fps_window_frames = 0;
         }
+        ui::launch_credit(context, self);
         self.poll_replay(context);
         self.poll_engine(context);
         self.fetch_portraits(context);
@@ -1691,3 +1694,18 @@ impl eframe::App for NativeApp {
         }
     }
 }
+
+// SPDX-License-Identifier: CPAL-1.0
+// The contents of this file are subject to the Common Public Attribution License Version 1.0 (the
+// "License"); you may not use this file except in compliance with the License. You may obtain a
+// copy of the License at https://github.com/Onikri/TankField/blob/main/LICENSE. The License is
+// based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have been added to cover
+// use of software over a computer network and provide for limited attribution for the Original
+// Developer. In addition, Exhibit A has been modified to be consistent with Exhibit B.
+// Software distributed under the License is distributed on an "AS IS" basis, WITHOUT WARRANTY OF
+// ANY KIND, either express or implied. See the License for the specific language governing rights
+// and limitations under the License.
+// The Original Code is Tank Field (the original project code by Onikri).
+// The Initial Developer of the Original Code is Onikri.
+// All portions of the code written by Onikri are Copyright (c) 2026-2027 Onikri.
+// All Rights Reserved.

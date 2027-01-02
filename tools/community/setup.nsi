@@ -18,13 +18,13 @@ OutFile "${DIST}\TankField-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Tank Field"
 RequestExecutionLevel user
 SetCompressor /FINAL zlib
-BrandingText "Tank Field   /   Alpha 7.1"
-VIProductVersion "0.1.7.1"
+BrandingText "Tank Field by Onikri   /   Alpha 7.2"
+VIProductVersion "0.1.7.2"
 VIAddVersionKey /LANG=1049 "ProductName" "Tank Field"
 VIAddVersionKey /LANG=1049 "FileDescription" "Установщик Tank Field"
-VIAddVersionKey /LANG=1049 "FileVersion" "0.1.7.1"
-VIAddVersionKey /LANG=1049 "ProductVersion" "0.1.7.1"
-VIAddVersionKey /LANG=1049 "LegalCopyright" "Onikri"
+VIAddVersionKey /LANG=1049 "FileVersion" "0.1.7.2"
+VIAddVersionKey /LANG=1049 "ProductVersion" "0.1.7.2"
+VIAddVersionKey /LANG=1049 "LegalCopyright" "Copyright (c) 2026-2027 Onikri"
 
 Var Previous
 Var Theme
@@ -38,8 +38,8 @@ Var SettingsDir
 !define MUI_HEADERIMAGE_RIGHT
 !define MUI_HEADERIMAGE_BITMAP "header.bmp"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "Установка Tank Field"
-!define MUI_WELCOMEPAGE_TEXT "Для запуска нужна установленная Heroes of the Storm.$\r$\n$\r$\nВыберите папку программы, ярлыки и тему первого запуска. Карты, сценарии и настройки хранятся отдельно в профиле Windows.$\r$\n$\r$\nПеред обновлением закройте Tank Field."
+!define MUI_WELCOMEPAGE_TITLE "Tank Field by Onikri"
+!define MUI_WELCOMEPAGE_TEXT "Copyright (c) 2026-2027 Onikri$\r$\nhttps://github.com/Onikri/TankField$\r$\n$\r$\nИсходный код доступен по лицензии CPAL-1.0.$\r$\n$\r$\nДля запуска нужна установленная Heroes of the Storm. Перед обновлением закройте Tank Field.$\r$\n$\r$\nКарты, сценарии и настройки хранятся отдельно в профиле Windows."
 !define MUI_COMPONENTSPAGE_TEXT_TOP "Выберите, что установить. Для работы нужен только клиент."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\TankField.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Запустить Tank Field"
@@ -49,6 +49,12 @@ Var SettingsDir
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
 
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_HEADER_TEXT "Tank Field by Onikri"
+!define MUI_PAGE_HEADER_SUBTEXT "Common Public Attribution License 1.0"
+!define MUI_LICENSEPAGE_TEXT_TOP "Исходный код Alpha 7.2 доступен по лицензии CPAL-1.0"
+!define MUI_LICENSEPAGE_TEXT_BOTTOM "https://github.com/Onikri/TankField/tree/v0.1.0-alpha.7.2"
+!define MUI_LICENSEPAGE_BUTTON "Далее >"
+!insertmacro MUI_PAGE_LICENSE "CPAL-1.0.txt"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE DirectoryPage
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_COMPONENTS
@@ -116,6 +122,8 @@ Function .onVerifyInstDir
     IfFileExists "$INSTDIR\TankField.exe" conflict
     IfFileExists "$INSTDIR\Uninstall.exe" conflict
     IfFileExists "$INSTDIR\Guide.txt" conflict
+    IfFileExists "$INSTDIR\TankField-LICENSE.txt" conflict
+    IfFileExists "$INSTDIR\TankField-CascLib-LICENSE.txt" conflict
   ${EndIf}
   Return
   conflict:
@@ -128,14 +136,18 @@ Section "Клиент Tank Field" Core
     IfFileExists "$INSTDIR\TankField.exe" conflict
     IfFileExists "$INSTDIR\Uninstall.exe" conflict
     IfFileExists "$INSTDIR\Guide.txt" conflict
+    IfFileExists "$INSTDIR\TankField-LICENSE.txt" conflict
+    IfFileExists "$INSTDIR\TankField-CascLib-LICENSE.txt" conflict
   ${EndIf}
   ClearErrors
   SetOutPath "$INSTDIR"
   File "${DIST}\TankField.exe"
+  File /oname=TankField-LICENSE.txt "CPAL-1.0.txt"
+  File /oname=TankField-CascLib-LICENSE.txt "CascLib-LICENSE.txt"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors failed
   WriteRegStr HKCU "${APPKEY}" "DisplayName" "${APPNAME}"
-  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.1.0-alpha.7.1"
+  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.1.0-alpha.7.2"
   WriteRegStr HKCU "${APPKEY}" "Publisher" "Onikri"
   WriteRegStr HKCU "${APPKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${APPKEY}" "DisplayIcon" "$INSTDIR\TankField.exe"
@@ -230,7 +242,24 @@ Section "Uninstall"
   ReadRegDWORD $0 HKCU "${APPKEY}" "Guide"
   StrCmp $0 1 0 +2
     Delete "$INSTDIR\Guide.txt"
+  Delete "$INSTDIR\TankField-LICENSE.txt"
+  Delete "$INSTDIR\TankField-CascLib-LICENSE.txt"
   DeleteRegKey HKCU "${APPKEY}"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd
+
+; SPDX-License-Identifier: CPAL-1.0
+; The contents of this file are subject to the Common Public Attribution License Version 1.0 (the
+; "License"); you may not use this file except in compliance with the License. You may obtain a
+; copy of the License at https://github.com/Onikri/TankField/blob/main/LICENSE. The License is
+; based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have been added to cover
+; use of software over a computer network and provide for limited attribution for the Original
+; Developer. In addition, Exhibit A has been modified to be consistent with Exhibit B.
+; Software distributed under the License is distributed on an "AS IS" basis, WITHOUT WARRANTY OF
+; ANY KIND, either express or implied. See the License for the specific language governing rights
+; and limitations under the License.
+; The Original Code is Tank Field (the original project code by Onikri).
+; The Initial Developer of the Original Code is Onikri.
+; All portions of the code written by Onikri are Copyright (c) 2026-2027 Onikri.
+; All Rights Reserved.
