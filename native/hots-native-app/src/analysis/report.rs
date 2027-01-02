@@ -8,7 +8,7 @@ use replay_analytics::picture::Picture;
 use replay_analytics::report::{Better, Metric, Module, Moment, Report, Unit};
 use std::path::{Path, PathBuf};
 
-const GAP: f32 = 12.0;
+pub(super) const GAP: f32 = 12.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -18,6 +18,7 @@ pub enum Tab {
     Table,
     Moments,
     Presses,
+    Camps,
     Map,
 }
 pub struct Open {
@@ -40,6 +41,7 @@ pub struct Open {
     of: Option<Module>,
     of_side: u8,
     heat: usize,
+    pub(super) camps: super::camps::Camps,
     /// Only for trials: how far down the page is to be shown.
     scroll: Option<f32>,
 }
@@ -86,6 +88,7 @@ impl Open {
             of: None,
             of_side: 0,
             heat: 0,
+            camps: Default::default(),
             scroll: None,
         };
         open.choose_the_worst();
@@ -97,6 +100,9 @@ impl Open {
     }
     fn choose_the_worst(&mut self) {
         self.chosen = self.mistakes(self.side).into_iter().max_by(|a, b| a.1.weight.total_cmp(&b.1.weight)).map(|one| one.0);
+    }
+    pub(super) fn choose(&mut self, moment: usize) {
+        self.chosen = Some(moment);
     }
     pub fn chosen_moment(&self) -> Option<(u32, Option<[f32; 2]>)> {
         self.report.moments.get(self.chosen?).map(|moment| (moment.at, moment.place))
@@ -115,6 +121,7 @@ impl Open {
                     "moments" => Tab::Moments,
                     "presses" => Tab::Presses,
                     "map" => Tab::Map,
+                    "camps" => Tab::Camps,
                     _ => return Err(format!("no tab {rest}")),
                 }
             }
@@ -122,6 +129,7 @@ impl Open {
             "part" => self.part = *Module::ALL.get(number()?).ok_or("no such part")?,
             "every" => self.every_number = rest != "off",
             "choose" => self.chosen = Some(number()?),
+            "camp" => self.camps.chosen = Some(number()?),
             "heat" => self.heat = number()?,
             "scroll" => self.scroll = Some(number()? as f32),
             "side" => {
@@ -134,7 +142,7 @@ impl Open {
     }
 }
 
-fn number(v: f64, digits: usize) -> String {
+pub(super) fn number(v: f64, digits: usize) -> String {
     let text = format!("{:.*}", digits, v.abs());
     let (whole, rest) = text.split_once('.').map_or((text.as_str(), ""), |(whole, rest)| (whole, rest));
     let mut out = String::new();
@@ -183,7 +191,7 @@ fn explained(response: Response, metric: &Metric, more: &str) {
     kit::tip(response, &metric.title, None, Some(&text));
 }
 
-fn card<R>(ui: &mut egui::Ui, p: &Palette, inside: impl FnOnce(&mut egui::Ui) -> R) -> R {
+pub(super) fn card<R>(ui: &mut egui::Ui, p: &Palette, inside: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let frame = Frame::new().fill(p.layer).stroke(Stroke::new(1.0, p.stroke)).corner_radius(8).inner_margin(Margin::symmetric(16, 14));
     frame
         .show(ui, |ui| {
@@ -193,14 +201,14 @@ fn card<R>(ui: &mut egui::Ui, p: &Palette, inside: impl FnOnce(&mut egui::Ui) ->
         })
         .inner
 }
-fn title(ui: &mut egui::Ui, text: &str, p: &Palette) {
+pub(super) fn title(ui: &mut egui::Ui, text: &str, p: &Palette) {
     ui.label(kit::semibold(text, 16.0).color(p.text));
 }
-fn note(ui: &mut egui::Ui, text: impl Into<String>, p: &Palette) {
+pub(super) fn note(ui: &mut egui::Ui, text: impl Into<String>, p: &Palette) {
     ui.label(RichText::new(text).size(12.5).color(p.text_secondary));
 }
 /// Two columns, each from the top; `left`: the share of the first.
-fn columns(ui: &mut egui::Ui, left: f32, first: impl FnOnce(&mut egui::Ui), second: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn columns(ui: &mut egui::Ui, left: f32, first: impl FnOnce(&mut egui::Ui), second: impl FnOnce(&mut egui::Ui)) {
     let width = ui.available_width();
     let wide = ((width - GAP) * left).floor();
     ui.horizontal_top(|ui| {
@@ -238,6 +246,7 @@ pub fn show(ui: &mut egui::Ui, open: &mut Open, faces: &Faces, p: &Palette, prog
             Tab::Table => table(ui, open, faces, p),
             Tab::Moments => moments(ui, open, faces, p, &mut said),
             Tab::Presses => super::presses::page(ui, open, faces, p, progress, &mut said),
+            Tab::Camps => super::camps::page(ui, open, faces, p, &mut said),
             Tab::Map => over_the_map(ui, open, faces, p),
         }
         ui.add_space(GAP);
@@ -287,7 +296,7 @@ fn head(ui: &mut egui::Ui, open: &mut Open, faces: &Faces, p: &Palette, said: &m
         });
     });
     ui.add_space(8.0);
-    let tabs = [(Tab::Main, "Главное", None), (Tab::Heroes, "Герои", None), (Tab::Table, "Сравнение", None), (Tab::Moments, "Моменты", None), (Tab::Presses, "Ульты", None), (Tab::Map, "Карта", None)];
+    let tabs = [(Tab::Main, "Главное", None), (Tab::Heroes, "Герои", None), (Tab::Table, "Сравнение", None), (Tab::Moments, "Моменты", None), (Tab::Presses, "Ульты", None), (Tab::Camps, "Лагеря", None), (Tab::Map, "Карта", None)];
     kit::segmented(ui, "analysis-tab", &mut open.tab, &tabs);
 }
 
@@ -411,7 +420,7 @@ fn row(ui: &mut egui::Ui, is_chosen: bool, p: &Palette, mark: impl FnOnce(&mut e
     response.clicked()
 }
 /// Values of the two sides beside each other.
-fn sides(ui: &mut egui::Ui, report: &Report, wanted: impl Fn(&Metric) -> bool, p: &Palette) {
+pub(super) fn sides(ui: &mut egui::Ui, report: &Report, wanted: impl Fn(&Metric) -> bool, p: &Palette) {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
         for (side, align, at) in [(1, Align2::LEFT_CENTER, rect.left_center()), (2, Align2::RIGHT_CENTER, rect.right_center())] {
@@ -451,6 +460,11 @@ fn sides(ui: &mut egui::Ui, report: &Report, wanted: impl Fn(&Metric) -> bool, p
                 }
             }
         }
+        if metric.id == "merc_damage" {
+            if let Some(words) = replay_analytics::camps::verdict(report) {
+                note(ui, words, p);
+            }
+        }
         if metric.id=="objective_buildings" {
             if let (Some(a),Some(b))=(of(0),of(1)){
                 let (name,high,low)=if a>b{("Синие",a,b)}else{("Красные",b,a)};
@@ -462,7 +476,7 @@ fn sides(ui: &mut egui::Ui, report: &Report, wanted: impl Fn(&Metric) -> bool, p
 }
 
 /// The chosen moment on the map, and the ways into the replay.
-fn scene(ui: &mut egui::Ui, open: &mut Open, faces: &Faces, p: &Palette, said: &mut Said) {
+pub(super) fn scene(ui: &mut egui::Ui, open: &mut Open, faces: &Faces, p: &Palette, said: &mut Said) {
     card(ui, p, |ui| {
         let Some((moment, scene)) = open.chosen.and_then(|index| Some((open.report.moments.get(index)?, open.picture.scenes.get(index)?))) else {
             title(ui, "Момент на карте", p);

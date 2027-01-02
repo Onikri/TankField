@@ -117,6 +117,9 @@ pub enum Command {
     Cooldown { unit: u32, link: String, left: f32 },
     /// So many of its charges are spent, the next one is back in `left` seconds.
     Charge { unit: u32, link: String, used: f32, left: f32 },
+    /// The button of a slot ("Ability1") of the player's hero, whatever ability lies there now: seconds until it is ready, and how many charges it has
+    /// (drill.rs, `set_slot`). Less than 0: as it is.
+    Slot { player: u8, slot: String, left: f32, charges: i32 },
     /// Scenario setup by player, in percent. Vitals takes absolute amounts by unit.
     LifePercent { player: u8, percent: f32 },
     /// Cooldowns, mana and life of the player's hero as new.
@@ -227,6 +230,9 @@ pub enum Event {
     Habit { player: u8, what: String, at: u32 },
     /// A hero has hurt or healed a hero, by players (`behave 0 watch`): with which effect of the data, how much, and whether with his weapon.
     Blow { whom: u8, by: u8, effect: String, amount: f32, heals: bool, weapon: bool, at: u32 },
+    /// The weapon of the hero that is watched (`behave 0 watch PLAYER`) in this loop, while there is an enemy hero: it reloads, or it waits for him to
+    /// shoot; and whether an enemy hero is within its range.
+    Weapon { player: u8, reloads: bool, near: bool, at: u32 },
     /// The answer to `Command::Experience`.
     Experience { player: u8, level: i32, xp: i32, at: u32 },
     /// An order that was not taken, or something that could not be placed.
@@ -675,7 +681,7 @@ unsafe fn close() {
 }
 unsafe fn state() { if let Some(m) = (*std::ptr::addr_of!(MATCH)).as_ref() { say(Event::State { playing: m.playing, speed: m.speed }) } }
 /// What changes the match: kept in the journal.
-pub fn changes(c: &Command) -> bool { use Command::*; matches!(c, Arrange(_) | Recorded(_) | RecordedOf { .. } | Hero { .. } | Look { .. } | Skin { .. } | Unit { .. } | Decor { .. } | Undecor(_) | Light(_) | Camp { .. } | Asks { .. } | Remove(_) | Clear | Move { .. } | Owner { .. } | Unhook(_) | Lead { .. } | Vitals { .. } | Order { .. } | Held { .. } | Press { .. } | Jump(_) | Run { .. } | Waves(_) | Seed(_) | Level { .. } | Talent { .. } | Stacks { .. } | Ai { .. } | Mark { .. } | Behave { .. } | Buff { .. } | Strike { .. } | Cooldown { .. } | Charge { .. } | LifePercent { .. } | Refresh { .. } | Animate { .. }) }
+pub fn changes(c: &Command) -> bool { use Command::*; matches!(c, Arrange(_) | Recorded(_) | RecordedOf { .. } | Hero { .. } | Look { .. } | Skin { .. } | Unit { .. } | Decor { .. } | Undecor(_) | Light(_) | Camp { .. } | Asks { .. } | Remove(_) | Clear | Move { .. } | Owner { .. } | Unhook(_) | Lead { .. } | Vitals { .. } | Order { .. } | Held { .. } | Press { .. } | Jump(_) | Run { .. } | Waves(_) | Seed(_) | Level { .. } | Talent { .. } | Stacks { .. } | Ai { .. } | Mark { .. } | Behave { .. } | Buff { .. } | Strike { .. } | Cooldown { .. } | Charge { .. } | Slot { .. } | LifePercent { .. } | Refresh { .. } | Animate { .. }) }
 
 /// LIVE_HEARD=1: what the client says and asks is printed with the loop it came at, for a match that went another way than its record.
 pub unsafe fn told(what: impl FnOnce() -> String) {
@@ -1019,6 +1025,7 @@ pub fn line(c: &Command) -> String {
         Strike { unit, effect, by } => format!("strike {unit} {effect} {by}"),
         Cooldown { unit, link, left } => format!("cooldown {unit} {link} {left}"),
         Charge { unit, link, used, left } => format!("charge {unit} {link} {used} {left}"),
+        Slot { player, slot, left, charges } => format!("slot {player} {slot} {left} {charges}"),
         LifePercent { player, percent } => format!("lifepercent {player} {percent}"),
         Refresh { player } => format!("refresh {player}"),
         Watch(player) => format!("watch {player}"), BothSights(on) => format!("sights {}", *on as u8),
@@ -1109,6 +1116,7 @@ fn parse(text: &str) -> Result<(Option<u32>, Command), String> {
         "strike" => Strike { unit: tag(w.get(1).ok_or_else(wrong)?)?, effect: w.get(2).ok_or_else(wrong)?.to_string(), by: n(&w, 3)? },
         "cooldown" => Cooldown { unit: tag(w.get(1).ok_or_else(wrong)?)?, link: w.get(2).ok_or_else(wrong)?.to_string(), left: n(&w, 3)? },
         "charge" => Charge { unit: tag(w.get(1).ok_or_else(wrong)?)?, link: w.get(2).ok_or_else(wrong)?.to_string(), used: n(&w, 3)?, left: n(&w, 4)? },
+        "slot" => Slot { player: n(&w, 1)?, slot: w.get(2).ok_or_else(wrong)?.to_string(), left: n(&w, 3)?, charges: n(&w, 4)? },
         "lifepercent" => LifePercent { player: n(&w, 1)?, percent: n(&w, 2)? },
         "refresh" => Refresh { player: n(&w, 1)? },
         "watch" => Watch(n(&w, 1)?), "sights" => BothSights(n::<u8>(&w, 1)? != 0),
@@ -1161,6 +1169,7 @@ fn as_line(e: Event, at: f32) -> String {
         Event::Placed { unit } => format!("LIVE placed {unit}"),
         Event::Habit { player, what, at } => format!("LIVE habit {at} {player} {what}"),
         Event::Blow { whom, by, effect, amount, heals, weapon, at } => format!("LIVE blow {at} {by} {whom} {effect} {amount:.0} heals={} weapon={}", heals as u8, weapon as u8),
+        Event::Weapon { player, reloads, near, at } => format!("LIVE weapon {at} {player} reloads={} near={}", reloads as u8, near as u8),
         Event::Experience { player, level, xp, at } => format!("LIVE experience {player} {level} {xp} {at}"),
         Event::Refused { text } => format!("LIVE refused {text}"),
     }

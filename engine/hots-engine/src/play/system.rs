@@ -470,11 +470,22 @@ unsafe fn mapped(a: u64) -> bool {
     let mut info = [0u64; 6];
     state::VirtualQuery(a, info.as_mut_ptr(), 48) != 0 && info[4] as u32 == 0x1000 && info[4] >> 32 & 0x101 == 0
 }
+/// The answers asked last, each in the one place its address gives: a picture of a fight asks some ten thousand times, and the map lies all over.
+const LAST: usize = 1 << 10;
+static mut LAST_ASKED: [(u64, Option<Answer>, usize); LAST] = [(0, None, 0); LAST];
+/// An answer was taken back.
+pub(super) unsafe fn forget_last() { LAST_ASKED = [(0, None, 0); LAST] }
 pub unsafe fn call(a: u64, args: &[u64; 16]) -> u64 {
     super::kernel::breath();
     let m = machine();
+    let last = &mut *std::ptr::addr_of_mut!(LAST_ASKED[a.wrapping_mul(0x9E37_79B9_7F4A_7C15) as usize >> 54]);
+    if last.0 == a { if let Some(f) = last.1 {
+        m.asked[last.2].1 += 1;
+        m.target = a;
+        return f(m, args)
+    } }
     let (f, n) = match m.answers.get(&a) {
-        Some(x) => *x,
+        Some(x) => { *last = (a, Some(x.0), x.1); *x }
         None => {
             if a < 0x10000 { note(m, &format!("a call through a null pointer in {}", (0..super::DEPTH.min(4096)).rev().take(8).map(|k| format!("{:x}", super::CHAIN[k])).collect::<Vec<_>>().join(" < "))); return 0 } // as the former host answered it
             let known = m.names.get(&a).cloned();

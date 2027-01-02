@@ -494,7 +494,7 @@ impl Engine {
     pub fn poll(&mut self) {
         self.poll_start();
         while let Some(Ok(event)) = self.events.as_ref().map(|events| events.try_recv()) {
-            if !matches!(event, Event::Opening(1..) | Event::Blow { .. }) {
+            if !matches!(event, Event::Opening(1..) | Event::Blow { .. } | Event::Weapon { .. }) {
                 crate::write_runtime_log(&format!("[ENGINE] {event:?}"));
             }
             crate::engine_lessons::event(self, &event);
@@ -545,7 +545,7 @@ impl Engine {
                     self.arena.placed(unit);
                 }
                 Event::Experience { .. } => {} // nobody here asks for it
-                Event::Habit { .. } | Event::Blow { .. } => {} // a scenario has heard of it (engine_lessons)
+                Event::Habit { .. } | Event::Blow { .. } | Event::Weapon { .. } => {} // a scenario has heard of it (engine_lessons)
                 Event::Refused { text, .. } => {
                     self.arena.refused();
                     self.refused = Some((text, Instant::now()));

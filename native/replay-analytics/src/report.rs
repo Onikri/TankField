@@ -63,6 +63,8 @@ pub struct Report {
     pub metrics: Vec<Metric>, pub fights: Vec<Fight>, pub moments: Vec<Moment>, pub series: Vec<Series>, pub heats: Vec<Heat>, pub talents: Vec<Talent>, pub missing: Vec<Missing>,
     /// What the fights gave after themselves; the ultimates and the buttons that went wrong; ultimates that had their moment and were not pressed.
     #[serde(default)] pub worth: Vec<crate::i_after::Worth>, #[serde(default)] pub presses: Vec<crate::j_buttons::Press>, #[serde(default)] pub missed_presses: Vec<crate::j_buttons::Missed>,
+    /// Every camp a side took, in the order of time.
+    #[serde(default)] pub camps: Vec<crate::camps::Camp>,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Talent { pub player: u8, pub talent: String, pub damage: f64, pub heal: f64 }

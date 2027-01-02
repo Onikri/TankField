@@ -18,7 +18,7 @@ pub fn scene_of(mission: &Mission, you: u8, hero: impl Fn(u8) -> Option<([f32; 2
     let mut shots = Vec::new();
     // brought to a place first and set on him then: the place it is brought to counts
     let brought = |player: u8| mission.steps.iter().find_map(|step| match &step.does {
-        Does::Bring { player: one, to } if *one == player => Some(*to),
+        Does::Bring { player: one, to, .. } if *one == player => Some(*to),
         _ => None,
     });
     let mut seen = Vec::new();
@@ -84,12 +84,12 @@ pub fn of_a_sort(sort: Sort, you: u8, you_at: [f32; 2], enemies: &[u8]) -> Missi
         Sort::Ambush => {
             // around the zone, once it is known: till then around the pupil
             let around = |k: usize| { let turn = k as f32 * std::f32::consts::TAU / enemies.len().clamp(1, 3) as f32 + 0.5; [you_at[0] + turn.cos() * 11.0, you_at[1] + turn.sin() * 11.0] };
-            let steps = enemies.iter().take(3).enumerate().flat_map(|(k, player)| [at_once(Does::Bring { player: *player, to: around(k) }), after(0.2, hunt(*player))]);
+            let steps = enemies.iter().take(3).enumerate().flat_map(|(k, player)| [at_once(Does::Bring { player: *player, to: around(k), spread: 0.0 }), after(0.2, hunt(*player))]);
             Mission { title: "Засада".into(), note: "Вас окружили. Продержитесь.".into(), starts: When::Enter { zone: NOWHERE }, goals: vec![Goal::Survive], seconds: 25, steps: steps.collect(), ..Default::default() }
         }
         Sort::Duel => Mission { title: "Дуэль".into(), note: "Победите в поединке.".into(), goals: vec![enemies.first().map_or(Goal::Slay { count: 1 }, |player| Goal::Kill { player: *player })], steps: enemies.first().map(|player| at_once(hunt(*player))).into_iter().collect(), ..Default::default() },
         Sort::Waves => {
-            let wave = |seconds: f32, count: u8| after(seconds, Does::Units { kind: "FootmanMinion".into(), player: troops, count, at: [you_at[0] + if you <= 5 { 25.0 } else { -25.0 }, you_at[1]], attack: Some(you_at) });
+            let wave = |seconds: f32, count: u8| after(seconds, Does::Units { kind: "FootmanMinion".into(), player: troops, count, at: [you_at[0] + if you <= 5 { 25.0 } else { -25.0 }, you_at[1]], attack: Some(you_at), spread: 0.0 });
             Mission { title: "Оборона".into(), note: "Отбейте три волны.".into(), goals: vec![Goal::Survive], seconds: 60, steps: vec![wave(0.0, 6), wave(20.0, 8), wave(40.0, 10)], ..Default::default() }
         }
     };
@@ -168,7 +168,7 @@ fn ambush(hero: &str) -> Scenario {
             Mission { title: "Разведать лес".into(), note: "Поднимитесь по тропе на поляну.".into(), goals: vec![Goal::Reach { zone }], seconds: 40, ..Default::default() },
             Mission {
                 title: "Выбраться из засады".into(), note: "Вернитесь к своим воротам живым.".into(), countdown: 2, goals: vec![Goal::Reach { zone: [116.0, 57.0, 5.0] }], seconds: 40,
-                steps: vec![at_once(Does::Bring { player: 6, to: [131.0, 86.0] }), at_once(Does::Bring { player: 7, to: [158.0, 74.5] }), after(0.3, hunt(6)), after(0.3, hunt(7))],
+                steps: vec![at_once(Does::Bring { player: 6, to: [131.0, 86.0], spread: 0.0 }), at_once(Does::Bring { player: 7, to: [158.0, 74.5], spread: 0.0 }), after(0.3, hunt(6)), after(0.3, hunt(7))],
                 ..Default::default()
             },
         ],

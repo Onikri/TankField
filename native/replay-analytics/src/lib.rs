@@ -3,6 +3,7 @@
 mod a_macro;
 mod b_vision;
 mod c_fights;
+pub mod camps;
 pub mod context;
 mod d_mechanics;
 mod e_space;

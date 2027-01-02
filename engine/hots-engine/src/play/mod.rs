@@ -126,7 +126,8 @@ pub unsafe fn call(target: Target, args: &[u64]) -> u64 {
 /// The same by READY alone, as it was before HOTS (near::plain); what it finds here is hot from now on.
 unsafe fn call_plainly(target: Target, args: &[u64]) -> u64 {
     let rva = match target { Target::Rva(r) => r as u64, Target::Address(a) => a.wrapping_sub(BASE) };
-    if rva >= IMAGE || LOOKED_AT || rva == 0x1a21ef0 { return call_with_care(target, args) }
+    if LOOKED_AT || rva == 0x1a21ef0 { return call_with_care(target, args) }
+    if rva >= IMAGE { return if let Target::Address(a) = target { outside(a, args) } else { call_with_care(target, args) } }
     let mut i = slot(rva as u32);
     let port = loop {
         let r = READY.get_unchecked(i);
@@ -137,6 +138,21 @@ unsafe fn call_plainly(target: Target, args: &[u64]) -> u64 {
     let Some(run) = port.run else { return call_with_care(target, args) };
     *HOTS.get_unchecked_mut((rva as u32).wrapping_mul(0x9E37_79B1) as usize >> 19) = port;
     straight(rva as u32, port, run, args)
+}
+/// A function of the system, as call_with_care asks for it, without what only the engine's own functions need: drawing asks some ten thousand times.
+#[inline(never)]
+unsafe fn outside(a: u64, args: &[u64]) -> u64 {
+    let sp = SP;
+    let tail = std::mem::replace(&mut TAIL, false);
+    let entry = if tail { sp } else if sp & 15 == 0 { sp - 8 } else { ((sp - 0xA8) & !15) - 8 };
+    if !tail { w64(entry, if DEPTH > 0 { BASE + CHAIN[DEPTH - 1] as u64 } else { 0 }) }
+    for k in 4..args.len() { w64(entry + 0x28 + 8 * (k as u64 - 4), args[k]) }
+    let given = args.len();
+    let words: [u64; 16] = std::array::from_fn(|k| if k < given { args[k] } else if k < 4 { 0xbad0_bad0_bad0_bad0 + k as u64 } else { r64(entry + 0x28 + 8 * (k as u64 - 4)) });
+    SP = entry;
+    RAX = system::call(a, &words);
+    SP = sp;
+    RAX
 }
 #[inline(always)]
 unsafe fn straight(rva: u32, port: Ready, run: unsafe fn(&[u64]) -> u64, args: &[u64]) -> u64 {
@@ -325,7 +341,7 @@ unsafe fn register(ports: impl Iterator<Item = &'static Port>) -> usize {
         } else if screen::ON && p.rva == screen::DRAWS_ITSELF {
             screen::DRAWS = Some(p);
             put(p.rva, Box::leak(Box::new(Port { rva: p.rva, name: p.name, args: p.args, result: p.result, floats: p.floats, float_result: p.float_result, run: screen::draws })));
-        } else if let Some(p) = if screen::ON && live::ON { surface::camera::takes(p).or_else(|| surface::person::takes(p)).or_else(|| screen::scale::takes(p)).or_else(|| told::takes(p)).or_else(|| nicks::takes(p)).or_else(|| aim::takes(p)).or_else(|| watched::takes(p)).or_else(|| chosen::takes(p)).or_else(|| groups::takes(p)).or_else(|| sound::takes(p)).or_else(|| rewind::takes(p)).or_else(|| screen::takes(p)) } else { None } { put(p.rva, p)
+        } else if let Some(p) = if screen::ON && live::ON { surface::camera::takes(p).or_else(|| surface::eyes::takes_over(p)).or_else(|| surface::person::takes(p)).or_else(|| screen::scale::takes(p)).or_else(|| told::takes(p)).or_else(|| nicks::takes(p)).or_else(|| aim::takes(p)).or_else(|| watched::takes(p)).or_else(|| chosen::takes(p)).or_else(|| groups::takes(p)).or_else(|| sound::takes(p)).or_else(|| rewind::takes(p)).or_else(|| screen::takes(p)) } else { None } { put(p.rva, p)
         } else { put(p.rva, sooner::takes(p).or_else(|| memo::takes(p)).or_else(|| if screen::ON { screen::takes(p) } else { None }).unwrap_or(p)) }
     }
     put(MAIN_LOOP, &LOOP_OF_THE_CLIENT);

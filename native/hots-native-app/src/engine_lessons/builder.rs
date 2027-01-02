@@ -1,7 +1,11 @@
 //! Where a scenario is made: the match stands still, heroes and units are placed in it with the sandbox's own means, and this panel says what is
 //! to be done with them. What stands there is what the scenario begins with (`Arena` of play/live.rs), so a try and its way back change nothing.
+use super::chance::Other;
+use super::checks::{self, Gap, Where};
 use super::course::{in_turn, with_file};
-use super::fields::{self, small, Ground, Hero, Nobody, Owner, Piece, Spot, With, NOWHERE};
+use super::fields::{self, small, Ground, Hero, Nobody, Owner, Piece, Spot, Told, With, NOWHERE};
+use super::guide;
+use super::hints;
 use super::missions;
 use super::plan_view;
 use super::scenario::{self, Does, Goal, Leader, Mission, Scenario, Step, When, MOST_MISSIONS};
@@ -16,6 +20,7 @@ use crate::NativeApp;
 use egui_phosphor::regular as icons;
 use hots_map_project::{story, Angle, At, Fixed, Shot};
 use hots_play::play::live::Command;
+use hots_play::play::surface::look::{Answer, Ask};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -28,7 +33,8 @@ enum Then {
 #[derive(Default)]
 pub struct Builder {
     pub open: bool,
-    /// 0 the heroes, 1 the missions, 2 the goals of the whole, 3 its events, 4 the plan.
+    /// 0 the heroes, 1 the missions, 2 the goals of the whole, 3 its events, 4 the plan, 5 the rules. The window shows 1 to 3 as one: what is seldom
+    /// needed beside a plan.
     pub tab: usize,
     /// The mission that is open: a spot is its own then.
     part: Option<usize>,
@@ -46,8 +52,11 @@ pub struct Builder {
     kept: Option<Scenario>,
     said: Option<(String, bool, Instant)>,
     animations: Option<(Instant, Vec<String>)>,
+    told: Told,
     search: String,
     waits: bool,
+    /// What is still missing, as it was looked at last.
+    gaps: Vec<Gap>,
     /// Its section was turned to: a scenario made of a match's moment begins in the section of the replays.
     turned_to: bool,
 }
@@ -56,7 +65,7 @@ impl Builder {
         self.open && self.film.is_some()
     }
     pub fn report(&self) -> serde_json::Value {
-        serde_json::json!({ "open": self.open, "tab": self.tab, "draft": self.draft, "file": self.file, "said": self.said.as_ref().map(|said| &said.0), "spot": format!("{:?}", self.spot), "waits": self.waits, "part": self.part, "view": self.view.report(), "lacks": self.draft.lacks_to_play(), "film": self.film.is_some() })
+        serde_json::json!({ "open": self.open, "tab": self.tab, "draft": self.draft, "file": self.file, "said": self.said.as_ref().map(|said| &said.0), "spot": format!("{:?}", self.spot), "waits": self.waits, "part": self.part, "view": self.view.report(), "lacks": self.draft.lacks_to_play(), "gaps": self.gaps.iter().map(|gap| (&gap.words, gap.may)).collect::<Vec<_>>(), "film": self.film.is_some() })
     }
     /// The goals and events of the open mission stand in the draft's own place while `inside` works at them.
     fn in_the_part<R>(&mut self, inside: impl FnOnce(&mut Self) -> R) -> R {
@@ -77,8 +86,12 @@ impl Builder {
     }
 }
 
+const HEROES: usize = 0;
 const MISSIONS: usize = 1;
+const GOALS: usize = 2;
+const STEPS: usize = 3;
 const PLAN: usize = 4;
+const RULES: usize = 5;
 /// The scene the builder shows (engine_camera.rs).
 pub fn filmed(engine: &mut Engine) -> Option<hots_play::play::surface::camera::View> {
     let (shots, since) = engine.lessons.builder.film.as_ref()?;
@@ -203,10 +216,19 @@ fn finish(engine: &mut Engine, then: Then) {
             return builder.say("Поставьте героя, за которого играет игрок", false);
         }
         builder.draft.leaders.retain(|led| heroes.contains(&led.player));
+        builder.draft.others.retain(|one| heroes.contains(&one.player) && !one.heroes.is_empty());
+        if builder.draft.mirror.is_some() {
+            // the two sides change places about the pupil
+            let you = builder.draft.you;
+            builder.draft.mirror = builder.draft.places().into_iter().find(|one| one.0 == you).map(|one| one.1);
+        }
         builder.draft.guard.retain(|player| heroes.contains(player));
         let (draft, file) = (builder.draft.clone(), builder.file.clone());
         match then {
-            Then::Try => tasks::start(engine, draft, file, Purpose::Try),
+            Then::Try => {
+                engine.lessons.coach.has_tried();
+                tasks::start(engine, draft, file, Purpose::Try);
+            }
             Then::Keep => match scenario::keep(&draft, file.as_deref()) {
                 Ok(file) => {
                     let mine = file.extension().is_some();
@@ -232,10 +254,46 @@ pub fn on_its_way(engine: &mut Engine, command: &Command) {
     };
     engine.lessons.builder.ahead = engine.lessons.builder.ahead.max(many);
 }
+/// What the fields have asked of the game's data.
+fn read_the_data(engine: &mut Engine) {
+    if engine.lessons.builder.told.wants_lists && engine.lessons.builder.told.lists.is_none() {
+        engine.lessons.builder.told.lists = crate::engine_lab::effects::lists(engine);
+    }
+    if !engine.is_ready() {
+        return;
+    }
+    let told = &mut engine.lessons.builder.told;
+    if let Some((kind, from)) = &told.to_come {
+        match from.try_recv() {
+            Ok(tree) => {
+                let kind = kind.clone();
+                told.trees.insert(kind, tree);
+                told.to_come = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(_) => told.to_come = None,
+        }
+        return;
+    }
+    let Some(kind) = told.wants_tree.take().filter(|kind| !told.trees.contains_key(kind)) else { return };
+    let of = kind.clone();
+    let from = engine_ui::in_the_background(engine, move |shared| {
+        let Answer::Tree(mut tree) = engine_ui::answers(shared, vec![Ask::Tree(of)])?.remove(0) else { return None };
+        tree.sort_by_key(|talent| (talent.tier, talent.column));
+        let names = engine_ui::answers(shared, tree.iter().map(|talent| Ask::Text(format!("Button/Name/{}", talent.face))).collect())?;
+        Some(tree.into_iter().zip(names).map(|(talent, name)| {
+            let name = if let Answer::Text(name) = name { name } else { String::new() };
+            let name = if name.is_empty() { talent.name.clone() } else { name };
+            (talent, name)
+        }).collect())
+    });
+    engine.lessons.builder.told.to_come = Some((kind, from));
+}
 pub fn go_on(engine: &mut Engine) {
     if !engine.lessons.builder.open {
         return;
     }
+    read_the_data(engine);
     if engine.lessons.builder.ahead > 0 && !engine.playing && !engine.lessons.course.is_busy() {
         if let Some(at) = now(engine) {
             let many = std::mem::take(&mut engine.lessons.builder.ahead);
@@ -346,11 +404,21 @@ pub fn window(context: &egui::Context, app: &mut NativeApp) {
         ui.set_width(WIDTH);
         ui.spacing_mut().item_spacing.y = 8.0;
         let p = kit::pal(ui);
-        ui.add(egui::TextEdit::singleline(&mut builder.draft.title).hint_text("Название сценария").font(egui::FontId::proportional(16.0)).desired_width(f32::INFINITY));
-        ui.add(egui::TextEdit::multiline(&mut builder.draft.note).hint_text("Что игрок прочитает перед началом").desired_rows(2).desired_width(f32::INFINITY));
-        let tabs = [(0, "Герои", None), (PLAN, "План", None), (MISSIONS, "Задания", None), (2, "Цели", None), (3, "События", None)];
+        engine.lessons.coach.show(ui, &builder.draft);
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut builder.draft.title).hint_text("Название сценария").font(egui::FontId::proportional(16.0)).desired_width(WIDTH - 44.0));
+            if kit::icon_button(ui, icons::QUESTION, false, true, "Как собрать тренировку", None).clicked() {
+                does.push(Do::Guide);
+            }
+        });
+        if builder.tab == HEROES {
+            ui.add(egui::TextEdit::multiline(&mut builder.draft.note).hint_text("Что игрок прочитает перед началом").desired_rows(2).desired_width(f32::INFINITY));
+        }
+        if engine.playing && !builder.waits {
+            time_goes(ui, &p, &mut does);
+        }
         let was = builder.tab;
-        kit::segmented(ui, "scenario-tab", &mut builder.tab, &tabs);
+        tabs(ui, &mut builder);
         if was != builder.tab {
             builder.spot = None;
         }
@@ -358,10 +426,13 @@ pub fn window(context: &egui::Context, app: &mut NativeApp) {
             ui.set_width(WIDTH - 14.0);
             ui.spacing_mut().item_spacing.y = 6.0;
             match builder.tab {
-                0 => field(ui, engine, &mut builder, &all, alone, &mut does),
-                PLAN => small(ui, "Что происходит и в каком порядке, от начала до победы. Узлы и связи лежат на листе внизу; маршруты и области видны на земле."),
+                HEROES => field(ui, engine, &mut builder, &all, alone, &mut does),
+                PLAN => if !engine.lessons.coach.is_on() {
+                    small(ui, "Что происходит и в каком порядке, от начала до победы. Щёлкните узел на листе внизу, чтобы настроить его. Маршруты и области видны на земле.");
+                },
+                RULES => rules(ui, &mut builder.draft, &all),
                 MISSIONS => all_missions(ui, engine, &mut builder, &all),
-                2 => {
+                GOALS => {
                     if builder.draft.goals.is_empty() && !builder.draft.missions.is_empty() {
                         small(ui, "Необязательно: победа и так придёт, когда выполнены все задания.");
                     }
@@ -371,6 +442,7 @@ pub fn window(context: &egui::Context, app: &mut NativeApp) {
             }
         });
         ui.separator();
+        missing(ui, &p, &mut builder);
         ui.horizontal(|ui| {
             if kit::button(ui, Some(icons::PLAY), "Проверить", false).clicked() {
                 does.push(Do::Try);
@@ -403,14 +475,16 @@ pub fn window(context: &egui::Context, app: &mut NativeApp) {
         let about = plan_view::There { you, you_at: at(you), enemy: number, enemy_at: at(number), enemy_kind: enemy.map(|hero| hero.kind.clone()).unwrap_or_default(), friend };
         let left = context.content_rect().left() + if alone { 12.0 } else { 74.0 };
         look_for_clips(&mut builder);
-        let Builder { draft, spot, search, animations, view, .. } = &mut builder;
-        let mut with = With { all: &all, you, known: &engine.tactics.kinds, animations: animations.as_ref().map_or(&[], |kept| &kept.1), search, spot };
+        let Builder { draft, spot, told, search, animations, view, .. } = &mut builder;
+        let mut with = With { all: &all, you, known: &engine.tactics.kinds, animations: animations.as_ref().map_or(&[], |kept| &kept.1), told, search, spot };
         let mut plan = std::mem::take(&mut draft.plan);
-        if plan_view::sheet(context, view, &mut plan, &mut with, &about, left, &mut |ui| about_the_plan(ui, draft, &all)).tries {
-            does.push(Do::Try);
-        }
+        plan_view::sheet(context, view, &mut plan, &mut with, &about, left);
         draft.plan = plan;
     }
+    let there: Vec<(u8, String)> = all.iter().map(|hero| (hero.player, hero.name.clone())).collect();
+    builder.gaps = checks::of(&builder.draft, &there);
+    let is_kept = builder.file.is_some() && !differs(&builder);
+    engine.lessons.coach.look(&guide::Now { draft: &builder.draft, is_plan: builder.tab == PLAN, is_kept });
     let (spot, films) = (builder.spot, builder.film.is_some());
     if !open {
         // the first press only says what would be lost
@@ -442,10 +516,12 @@ pub fn window(context: &egui::Context, app: &mut NativeApp) {
             Do::Try => try_it(engine),
             Do::Send(command) => engine.send(command),
             Do::Lead(player) => drop(engine_ui::lead(engine, player)),
+            Do::Move(unit) => engine.tactics.placing = Some(engine_ui::Aim::Move(unit)),
             Do::Sand => engine.box_of_sand.open ^= true,
             Do::Marks => engine.lessons.marks.open ^= true,
             Do::Teams => app.training.teams ^= true,
             Do::List => app.workspace = crate::Workspace::Scenarios,
+            Do::Guide => app.library.guide = true,
         }
     }
 }
@@ -456,9 +532,86 @@ enum Do {
     List,
     Send(Command),
     Lead(u8),
+    /// To the place on the ground that is pressed next.
+    Move(u32),
     Sand,
     Marks,
     Teams,
+    Guide,
+}
+/// The heroes, the plan, the rules; and behind one name all that says the same as a plan in an older way.
+fn tabs(ui: &mut egui::Ui, builder: &mut Builder) {
+    let draft = &builder.draft;
+    let (missions, goals, steps) = (draft.missions.len(), draft.goals.len(), draft.steps.len());
+    let more = match missions + goals + steps {
+        0 => "Дополнительно".to_owned(),
+        many => format!("Дополнительно  {many}"),
+    };
+    let is_more = |tab: usize| matches!(tab, MISSIONS | GOALS | STEPS);
+    let mut top = if is_more(builder.tab) { MISSIONS } else { builder.tab };
+    if kit::segmented(ui, "scenario-tab", &mut top, &[(HEROES, "Герои", None), (PLAN, "План", None), (RULES, "Правила", None), (MISSIONS, &more, None)]) && top != builder.tab {
+        // where there is something already
+        builder.tab = if top == MISSIONS && missions == 0 && goals > 0 { GOALS } else if top == MISSIONS && missions == 0 && steps > 0 { STEPS } else { top };
+    }
+    if is_more(builder.tab) {
+        if !builder.draft.plan.is_empty() && missions + goals + steps == 0 {
+            small(ui, "Обычно хватает плана. Здесь то, что действует вместе с ним: задания со сценой и отсчётом, общие цели и события.");
+        }
+        let count = |word: &str, many: usize| if many == 0 { word.to_owned() } else { format!("{word}  {many}") };
+        let (one, two, three) = (count("Задания", missions), count("Общие цели", goals), count("События", steps));
+        kit::segmented(ui, "scenario-more", &mut builder.tab, &[(MISSIONS, &one, None), (GOALS, &two, None), (STEPS, &three, None)]);
+    }
+}
+/// What is kept as the beginning is what stands there now: while time goes on it is another one every moment.
+fn time_goes(ui: &mut egui::Ui, p: &crate::theme::Palette, does: &mut Vec<Do>) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.label(RichText::new(icons::WARNING).size(16.0).color(p.warning));
+        ui.add(egui::Label::new(RichText::new("Время идёт: места и здоровье героев меняются").size(12.5).color(p.text)).wrap());
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| if kit::button(ui, Some(icons::PAUSE), "Остановить", false).clicked() {
+            does.push(Do::Send(Command::Pause));
+        });
+    });
+}
+/// What it still needs, each a way to where it is put right; or that it is ready.
+fn missing(ui: &mut egui::Ui, p: &crate::theme::Palette, builder: &mut Builder) {
+    const SHOWN: usize = 3;
+    let mut to = None;
+    if !builder.gaps.iter().any(|gap| !gap.may) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.label(RichText::new(icons::CHECK_CIRCLE).size(15.0).color(p.success));
+            ui.label(RichText::new("Всё готово: можно проверить и сохранить").size(12.5).color(p.text_secondary));
+        });
+    }
+    for gap in builder.gaps.iter().take(SHOWN) {
+        let (icon, color) = if gap.may { (icons::INFO, p.text_secondary) } else { (icons::WARNING, p.warning) };
+        let words = RichText::new(format!("{icon}  {}", gap.words)).size(12.5).color(color);
+        let response = ui.add(egui::Label::new(words).truncate().sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
+        if response.on_hover_text(if gap.at == Where::Title { gap.words.clone() } else { format!("{}. Нажмите, чтобы перейти туда", gap.words) }).clicked() {
+            to = Some(gap.at);
+        }
+    }
+    if builder.gaps.len() > SHOWN {
+        small(ui, format!("И ещё: {}", builder.gaps.len() - SHOWN));
+    }
+    match to {
+        None | Some(Where::Title) => {}
+        Some(Where::Heroes) => builder.tab = HEROES,
+        Some(Where::Plan(node)) => {
+            builder.tab = PLAN;
+            match node {
+                Some(node) => builder.view.choose(node),
+                None => builder.view.choose_none(),
+            }
+        }
+        Some(Where::Mission(k)) => (builder.tab, builder.part) = (MISSIONS, Some(k)),
+        Some(Where::Goals) => builder.tab = GOALS,
+        Some(Where::Steps) => builder.tab = STEPS,
+    }
+    if to.is_some() {
+        builder.spot = None;
+    }
 }
 fn card<R>(ui: &mut egui::Ui, inside: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let p = kit::pal(ui);
@@ -515,15 +668,17 @@ fn field(ui: &mut egui::Ui, engine: &Engine, builder: &mut Builder, all: &[Hero]
                     let mut role = was;
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
+                        // a hero the plan tells what to do does not just stand there
+                        let still = if checks::is_told(&builder.draft, hero.player) { "Действует по плану" } else { "Стоит на месте" };
                         let name = match role {
                             Role::You => "Игрок",
                             Role::Ai(_) => "Ведёт ИИ",
-                            Role::Still => "Стоит на месте",
+                            Role::Still => still,
                         };
-                        egui::ComboBox::from_id_salt(("role", hero.player)).width(128.0).selected_text(name).show_ui(ui, |ui| {
-                            ui.selectable_value(&mut role, Role::You, "Игрок");
-                            ui.selectable_value(&mut role, Role::Ai(led.unwrap_or(12)), "Ведёт ИИ");
-                            ui.selectable_value(&mut role, Role::Still, "Стоит на месте");
+                        egui::ComboBox::from_id_salt(("role", hero.player)).width(150.0).selected_text(name).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut role, Role::You, "Игрок").on_hover_text("Этим героем играет тот, кто проходит тренировку");
+                            ui.selectable_value(&mut role, Role::Ai(led.unwrap_or(12)), "Ведёт ИИ").on_hover_text("Дерётся сам, как в обычном матче");
+                            ui.selectable_value(&mut role, Role::Still, still);
                         });
                         if let Role::Ai(difficulty) = &mut role {
                             super::enter::difficulty(ui, &format!("scenario ai {}", hero.player), difficulty);
@@ -546,6 +701,9 @@ fn field(ui: &mut egui::Ui, engine: &Engine, builder: &mut Builder, all: &[Hero]
                     if kit::icon_button(ui, icons::TRASH, false, true, "Убрать с поля", None).clicked() {
                         does.push(Do::Send(Command::Remove(hero.unit)));
                     }
+                    if kit::icon_button(ui, icons::ARROWS_OUT_CARDINAL, false, true, "Переставить: нажмите, потом щёлкните место на поле", None).clicked() {
+                        does.push(Do::Move(hero.unit));
+                    }
                     if hero.player != you {
                         let guard = &mut builder.draft.guard;
                         let on = guard.contains(&hero.player);
@@ -557,31 +715,86 @@ fn field(ui: &mut egui::Ui, engine: &Engine, builder: &mut Builder, all: &[Hero]
             });
         });
     }
+    if !all.is_empty() {
+        every_time(ui, builder, all);
+    }
     let units = engine.seen().units.len();
     small(ui, format!("Всего юнитов на поле: {units}. Время стоит, пока вы не нажмёте «Проверить»."));
 }
 
+/// What is another one at every try: the side, and who comes out.
+fn every_time(ui: &mut egui::Ui, builder: &mut Builder, all: &[Hero]) {
+    let p = kit::pal(ui);
+    ui.add_space(4.0);
+    small(ui, "Каждый раз по-разному");
+    let Builder { draft, search, .. } = builder;
+    card(ui, |ui| {
+        let mut turns = draft.mirror.is_some();
+        if kit::switch_row(ui, icons::ARROWS_LEFT_RIGHT, "Иногда с другой стороны", &mut turns) {
+            draft.mirror = turns.then_some([0.0; 2]); // the pupil's own place, as it is kept
+        }
+        if turns {
+            small(ui, "В половине попыток всё, что стоит и происходит слева от игрока, окажется справа, и наоборот. Проверьте, что и там есть куда встать.");
+        }
+        for hero in all.iter().filter(|hero| hero.player != draft.you) {
+            let at = draft.others.iter().position(|one| one.player == hero.player);
+            let chosen = at.map_or(0, |at| draft.others[at].heroes.len());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.label(RichText::new(icons::SHUFFLE).size(15.0));
+                ui.add(egui::Label::new(RichText::new(&hero.name).size(13.5).color(p.text)).truncate());
+                let words = if chosen == 0 { "Всегда этот герой".to_owned() } else { format!("или ещё {chosen}") };
+                egui::ComboBox::from_id_salt(("others", hero.player)).width(170.0).height(360.0).selected_text(words).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show_ui(ui, |ui| {
+                    ui.add(egui::TextEdit::singleline(search).hint_text("Кто ещё может выйти").desired_width(200.0));
+                    let needle = search.trim().to_lowercase();
+                    for one in crate::hero_catalog::heroes().filter(|one| one.id != hero.kind && one.name.to_lowercase().contains(&needle)) {
+                        let was = draft.others.iter().any(|other| other.player == hero.player && other.heroes.contains(&one.id));
+                        let mut is = was;
+                        if ui.checkbox(&mut is, &one.name).changed() {
+                            if !draft.others.iter().any(|other| other.player == hero.player) {
+                                draft.others.push(Other { player: hero.player, heroes: Vec::new() });
+                            }
+                            for other in draft.others.iter_mut().filter(|other| other.player == hero.player) {
+                                if is { other.heroes.push(one.id.clone()) } else { other.heroes.retain(|id| *id != one.id) }
+                            }
+                        }
+                    }
+                });
+            });
+        }
+        draft.others.retain(|one| !one.heroes.is_empty());
+        if !draft.others.is_empty() {
+            small(ui, "Другой герой выходит без талантов. Если для него есть готовый прокаст, в повадке он заменит записанный.");
+        }
+    });
+}
 fn look_for_clips(builder: &mut Builder) {
     if builder.animations.as_ref().is_none_or(|kept| kept.0.elapsed() > Duration::from_secs(3)) {
         builder.animations = Some((Instant::now(), crate::animations::names()));
     }
 }
-/// What belongs to a plan and is in none of its nodes.
-fn about_the_plan(ui: &mut egui::Ui, draft: &mut Scenario, all: &[Hero]) {
+/// What holds for the whole training, whatever its plan is: when a try is lost, and how it is played.
+fn rules(ui: &mut egui::Ui, draft: &mut Scenario, all: &[Hero]) {
+    small(ui, "Когда попытка проиграна");
     card(ui, |ui| {
+        let mut lives = !draft.may_die;
+        if kit::switch_row(ui, icons::HEART, "Герой игрока погиб", &mut lives) {
+            draft.may_die = !lives;
+        }
         let mut on = draft.hits > 0;
-        if kit::switch_row(ui, icons::SHIELD_WARNING, "Сколько раз можно пропустить", &mut on) {
+        if kit::switch_row(ui, icons::SHIELD_WARNING, "Враг попал слишком много раз", &mut on) {
             draft.hits = if on { 3 } else { 0 };
         }
         if on {
             ui.horizontal(|ui| {
                 ui.add_space(36.0);
-                ui.add(egui::DragValue::new(&mut draft.hits).range(1..=100).suffix(" попаданий"));
+                ui.add(egui::DragValue::new(&mut draft.hits).range(1..=100).prefix("можно пропустить ").suffix(" раз"));
             });
+            small(ui, "Считаются прокасты, которые враг бросает по своей повадке.");
         }
         let you = draft.you;
         let mut keeps = !draft.healthy.is_empty();
-        if kit::switch_row(ui, icons::HEARTBEAT, "Здоровье не ниже", &mut keeps) {
+        if kit::switch_row(ui, icons::HEARTBEAT, "Здоровье опустилось слишком низко", &mut keeps) {
             draft.healthy = if keeps { vec![(you, 30.0)] } else { Vec::new() };
         }
         let mut gone = None;
@@ -589,7 +802,7 @@ fn about_the_plan(ui: &mut egui::Ui, draft: &mut Scenario, all: &[Hero]) {
             ui.horizontal(|ui| {
                 ui.add_space(36.0);
                 fields::who(ui, ("healthy", k), player, all, Nobody::No);
-                ui.add(egui::DragValue::new(percent).range(1.0..=99.0).max_decimals(0).suffix(" %"));
+                ui.add(egui::DragValue::new(percent).range(1.0..=99.0).max_decimals(0).prefix("не ниже ").suffix(" %"));
                 if kit::icon_button(ui, icons::TRASH, false, true, "Убрать", None).clicked() {
                     gone = Some(k);
                 }
@@ -601,9 +814,32 @@ fn about_the_plan(ui: &mut egui::Ui, draft: &mut Scenario, all: &[Hero]) {
         if !draft.healthy.is_empty() && draft.healthy.len() < 5 && kit::button(ui, Some(icons::PLUS), "Ещё герой", false).clicked() {
             draft.healthy.push((all.iter().find(|hero| hero.player != you).map_or(you, |hero| hero.player), 30.0));
         }
-        let mut lives = !draft.may_die;
-        if kit::switch_row(ui, icons::HEART, "Герой игрока должен выжить", &mut lives) {
-            draft.may_die = !lives;
+        let mut on = draft.abilities > 0;
+        if kit::switch_row(ui, icons::LIGHTNING, "Потрачено слишком много способностей", &mut on) {
+            draft.abilities = if on { 5 } else { 0 };
+        }
+        if on {
+            ui.horizontal(|ui| {
+                ui.add_space(36.0);
+                ui.add(egui::DragValue::new(&mut draft.abilities).range(1..=200).prefix("не больше "));
+            });
+        }
+        let mut counts = draft.lost > 0;
+        if kit::switch_row(ui, icons::CROSSHAIR, "Потеряно слишком много урона при ходьбе", &mut counts) {
+            draft.lost = if counts { 35 } else { 0 };
+        }
+        if counts {
+            ui.horizontal(|ui| {
+                ui.add_space(36.0);
+                ui.add(egui::DragValue::new(&mut draft.lost).range(1..=100).prefix("не больше ").suffix(" %"));
+            });
+            small(ui, "Сколько автоатак не сделано, пока оружие было готово: игрок шёл или стоял слишком далеко.");
+        }
+    });
+    small(ui, "Как проходит тренировка");
+    card(ui, |ui| {
+        if crate::engine_training::has_our_script(&draft.ground) {
+            kit::switch_row(ui, icons::EYE_SLASH, "Туман войны", &mut draft.fog);
         }
         let mut medals = draft.medals[1] > 0.0;
         if kit::switch_row(ui, icons::MEDAL, "Медали за скорость", &mut medals) {
@@ -638,8 +874,8 @@ fn goals(ui: &mut egui::Ui, engine: &Engine, builder: &mut Builder, all: &[Hero]
                     }
                 });
             });
-            let Builder { draft, spot, search, .. } = &mut *builder;
-            let mut with = With { all, you, known: &engine.tactics.kinds, animations: &[], search, spot };
+            let Builder { draft, spot, told, search, .. } = &mut *builder;
+            let mut with = With { all, you, known: &engine.tactics.kinds, animations: &[], told, search, spot };
             fields::goal(ui, &mut draft.goals[k], &mut draft.seconds, Owner::Goal(k), &mut with);
         });
     }
@@ -653,8 +889,8 @@ fn goals(ui: &mut egui::Ui, engine: &Engine, builder: &mut Builder, all: &[Hero]
         ui.set_min_width(280.0);
         for (icon, goal) in fields::new_goals(you, enemy, friend) {
             let free = goal != Goal::Survive || !builder.draft.goals.contains(&Goal::Survive);
-            if kit::menu_item(ui, icon, fields::goal_title(&goal), None, free).clicked() {
-                if goal == Goal::Survive && builder.draft.seconds == 0 {
+            if kit::menu_item(ui, icon, fields::goal_title(&goal), None, free).on_hover_text(hints::goal(&goal)).clicked() {
+                if (goal == Goal::Survive || goal.is_a_limit() && builder.draft.goals.is_empty()) && builder.draft.seconds == 0 {
                     builder.draft.seconds = 30;
                 }
                 let is_zone = matches!(goal, Goal::Reach { .. } | Goal::Hold { .. });
@@ -664,42 +900,20 @@ fn goals(ui: &mut egui::Ui, engine: &Engine, builder: &mut Builder, all: &[Hero]
             }
         }
     });
-    ui.add_space(4.0);
-    small(ui, "Ограничения");
-    let of_a_mission = builder.tab == MISSIONS;
+    let draft = &mut builder.draft;
+    if draft.goals.contains(&Goal::Survive) {
+        return small(ui, "Время задано целью «Продержаться».");
+    }
     card(ui, |ui| {
-        let draft = &mut builder.draft;
-        if of_a_mission && draft.goals.contains(&Goal::Survive) {
-            return small(ui, "Время задано целью «Продержаться».");
-        }
-        if !draft.goals.contains(&Goal::Survive) {
-            let mut on = draft.seconds > 0;
-            if kit::switch_row(ui, icons::TIMER, "Успеть за время", &mut on) {
-                draft.seconds = if on { 30 } else { 0 };
-            }
-            if on {
-                ui.horizontal(|ui| {
-                    ui.add_space(36.0);
-                    ui.add(egui::DragValue::new(&mut draft.seconds).range(1..=3600).suffix(" с"));
-                });
-            }
-        }
-        if of_a_mission {
-            return;
-        }
-        let mut on = draft.abilities > 0;
-        if kit::switch_row(ui, icons::LIGHTNING, "Не больше способностей", &mut on) {
-            draft.abilities = if on { 5 } else { 0 };
+        let mut on = draft.seconds > 0;
+        if kit::switch_row(ui, icons::TIMER, "Успеть за время", &mut on) {
+            draft.seconds = if on { 30 } else { 0 };
         }
         if on {
             ui.horizontal(|ui| {
                 ui.add_space(36.0);
-                ui.add(egui::DragValue::new(&mut draft.abilities).range(1..=200));
+                ui.add(egui::DragValue::new(&mut draft.seconds).range(1..=3600).suffix(" с"));
             });
-        }
-        let mut lives = !draft.may_die;
-        if kit::switch_row(ui, icons::HEART, "Герой игрока должен выжить", &mut lives) {
-            draft.may_die = !lives;
         }
     });
 }
@@ -712,9 +926,9 @@ fn steps(ui: &mut egui::Ui, engine: &Engine, builder: &mut Builder, all: &[Hero]
         small(ui, "Событие случается само в нужный момент или по клавише: подсказка, волна миньонов, приход врага, анимация.");
     }
     for k in 0..builder.draft.steps.len() {
-        let Builder { draft, spot, search, animations, .. } = &mut *builder;
+        let Builder { draft, spot, told, search, animations, .. } = &mut *builder;
         let step = &mut draft.steps[k];
-        let mut with = With { all, you, known: &engine.tactics.kinds, animations: animations.as_ref().map_or(&[], |kept| &kept.1), search, spot };
+        let mut with = With { all, you, known: &engine.tactics.kinds, animations: animations.as_ref().map_or(&[], |kept| &kept.1), told, search, spot };
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
@@ -922,7 +1136,7 @@ fn mission(ui: &mut egui::Ui, engine: &Engine, builder: &mut Builder, all: &[Her
         ui.label(kit::semibold(text, 13.5).color(p.text));
     };
     {
-        let Builder { draft, spot: chosen, search, .. } = &mut *builder;
+        let Builder { draft, spot: chosen, told, search, .. } = &mut *builder;
         let one = &mut draft.missions[k];
         ui.add(egui::TextEdit::singleline(&mut one.title).hint_text("Название задания").desired_width(f32::INFINITY));
         ui.add(egui::TextEdit::multiline(&mut one.note).hint_text("Что игрок прочитает во время отсчёта").desired_rows(2).desired_width(f32::INFINITY));
@@ -940,7 +1154,7 @@ fn mission(ui: &mut egui::Ui, engine: &Engine, builder: &mut Builder, all: &[Her
             });
         });
         if !matches!(one.starts, When::Time { seconds } if seconds <= 0.0) {
-            let mut with = With { all, you, known: &engine.tactics.kinds, animations: &[], search, spot: chosen };
+            let mut with = With { all, you, known: &engine.tactics.kinds, animations: &[], told, search, spot: chosen };
             fields::when(ui, &mut one.starts, Owner::Start(k), &mut with);
         }
         ui.horizontal(|ui| {

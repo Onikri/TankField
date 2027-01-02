@@ -36,7 +36,7 @@ pub unsafe fn made(m: &mut Machine, device: u64, context: u64) {
     let mut by = HashMap::new();
     for (k, (at, name)) in WORKS.iter().enumerate() {
         let f = r64(r64(context) + 8 * at);
-        if waits || marks.is_some() { m.names.insert(f, format!("screen!gpu {name}")); m.answers.remove(&f); }
+        if waits || marks.is_some() { m.names.insert(f, format!("screen!gpu {name}")); m.answers.remove(&f); super::system::forget_last() }
         by.insert(f, k);
     }
     let what = [0u32; 2]; // D3D11_QUERY_EVENT

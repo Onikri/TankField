@@ -35,6 +35,8 @@ pub struct Recording<'a> {
     pub sight: Vec<(Tick, Box<[Sight; 2]>)>,
     pub missiles: Vec<Missile>,
     pub fronts: Vec<Front>,
+    /// What walks for a side and is no minion (mercenaries, the creatures of an event): where each stood, once a second while it lived.
+    pub walkers: HashMap<u32, Vec<(Tick, [f32; 2])>>,
     pub lanes: Vec<Lane>,
     pub structures: Vec<Structure>,
     pub effects: Vec<String>,
@@ -72,10 +74,11 @@ impl<'a> Recording<'a> {
         let kind = |k: &str| catalog.units.get(k);
         let structures = game.units.iter().filter(|u| matches!(u.player, 11 | 12) && kind(&u.kind).is_some_and(|k| k.has("Structure")))
             .map(|u| Structure { tag: u.tag, team: u.player - 11, place: u.place, range: kind(&u.kind).map_or(0.0, |k| k.weapon), kind: u.kind.clone(), came: u.at, gone: u.gone.map_or(Tick::MAX, |g| g.0) }).collect();
+        let walkers = game.units.iter().filter(|u| matches!(u.player, 11 | 12) && kind(&u.kind).is_none_or(|k| k.speed > 0.0 && !k.has("Minion"))).map(|u| (u.tag, Vec::new())).collect();
         let (lanes, lane_of) = lanes(game, |k| catalog.units.get(k).is_some_and(|u| u.has("Minion")));
         Self {
             source, first: 0, heroes: Vec::new(), damage: Vec::new(), heals: Vec::new(), control: Vec::new(), lost: Vec::new(), talents: Vec::new(), commands: Vec::new(), clicked: true, uses: Vec::new(),
-            attacks: Vec::new(), fountains: Vec::new(), sight: Vec::new(), missiles: Vec::new(), fronts: Vec::new(), lanes, structures, effects: Vec::new(), abilities: Vec::new(), ready: BTreeMap::new(), links,
+            attacks: Vec::new(), fountains: Vec::new(), sight: Vec::new(), missiles: Vec::new(), fronts: Vec::new(), walkers, lanes, structures, effects: Vec::new(), abilities: Vec::new(), ready: BTreeMap::new(), links,
             healers: HashMap::new(), shared: catalog.abilities.iter().filter(|a| matches!(a.slot.as_str(), "Interact" | "Hearth")).flat_map(|a| a.effects.keys().cloned()).collect(),
             is_missile: source.types.iter().filter(|(_, n)| catalog.missiles.contains(n)).map(|(k, _)| *k).collect(), flying: HashMap::new(), lane_of, arms: [Arms::default(); 10],
         }
@@ -248,6 +251,7 @@ impl TelemetrySink for Recording<'_> {
         if tick % SECOND == 0 {
             self.flying.retain(|t, _| world.index.contains_key(t));
             self.sight.push((tick, world.fight.sight.clone()));
+            for (tag, way) in &mut self.walkers { if let Some(r) = world.unit(*tag).filter(|r| alive(r)) { way.push((tick, place(r))) } }
             for (lane, l) in self.lanes.iter().enumerate() {
                 let share = |p: [f32; 2]| { let (a, b) = (far(p, l.ends[0]), far(p, l.ends[1])); a / (a + b).max(0.01) };
                 let on = |team: u8| world.units.iter().filter(move |r| r.player == 11 + team && alive(r)).filter(|r| self.lane_of.get(&r.tag) == Some(&lane)).map(|r| (share(place(r)), place(r)));

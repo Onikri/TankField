@@ -348,7 +348,7 @@ unsafe fn status_transform(frame: u64) -> Option<(f32, [f32; 2])> {
 pub unsafe fn draws(args: &[u64]) -> u64 {
     let run = DRAWS.unwrap().run;
     super::ar::frame_draws(DEVICE[1], args[1]);
-    if !super::surface::eyes::is_main() && !is_of_the_world(args[0]) { return 0 } // as when it is not this walk's turn: nothing is drawn
+    if super::surface::eyes::is_apart(args[0]) || !super::surface::eyes::is_main() && !is_of_the_world(args[0]) { return 0 } // as when it is not this walk's turn: nothing is drawn
     if INTO == 0 && !IN_STATUS {
         let saved = XMM;
         let transform = status_transform(args[0]);

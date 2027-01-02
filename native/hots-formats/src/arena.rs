@@ -551,6 +551,13 @@ void TankField_Fog () {
         VisRevealerEnable(TankField_sees[lv_player], false);
     }
 }
+// All of it again: one match goes from training to training, and only some of them have the fog.
+void TankField_NoFog () {
+    int lv_player;
+    for (lv_player = 1; lv_player <= 10; lv_player += 1) {
+        VisRevealerEnable(TankField_sees[lv_player], true);
+    }
+}
 
 // ---- towns: what stands together falls together. As libGame_gt_InitializeTownSystem gathers them, the hall first; it knows them by the
 // town's region, here each is told of by its place.

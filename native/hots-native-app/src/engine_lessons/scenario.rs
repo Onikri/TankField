@@ -2,6 +2,7 @@
 //! others; it knows no players' names and no paths. `place` are the units as `Arena` of play/live.rs writes them; `land` a map of the map
 //! editor's, its files by their names, when the scenario stands on one of one's own. Its missions come one after another, each with a scene
 //! that shows what is to be done, a count down, and goals and events of its own. The older tasks (`tank-field-task 1`) are read as well.
+use super::chance::Other;
 use super::habit::Habit;
 use super::plan::{Act, Plan};
 use hots_map_project::{Project, Shot};
@@ -10,7 +11,13 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
+/// What Alpha 7.1 cannot read or would leave out without a word, as it stands in the file (a quotation mark within the user's own words has a backslash
+/// before it). Only a file with any of it says version 2.
+const SINCE_2: [&str; 23] = [
+    "\"cooldown ", "\"charge ", "\"buff ", "\"is\": \"cooldown\"", "\"is\": \"charges\"", "\"is\": \"effect\"", "\"is\": \"talent\"", "\"is\": \"deal\"", "\"is\": \"heal\"", "\"is\": \"spare\"", "\"is\": \"combo\"",
+    "\"is\": \"between\"", "\"rules\":", "\"apart\":", "\"spread\":", "\"others\":", "\"mirror\":", "\"once\":", "\"judge\":", "\"siege\":", "\"after", "\"use\"", "@most",
+];
 pub const ENDING: &str = "tfscenario";
 pub const MOST_MISSIONS: usize = 20;
 
@@ -42,12 +49,31 @@ pub enum Goal {
     Land { player: u8, count: u32 },
     /// The pupil has been so near to this hero for so long in all.
     Stay { player: u8, reach: f32, seconds: f32 },
+    /// One's part of a combo of several heroes (`Habit::judge`), in time; what goes wrong in it ends the task.
+    Combo { count: u32 },
+    /// The pupil has taken so much life from this hero (0: from all of the other side), or given so much back to him (0: to all of his own).
+    Deal { player: u8, amount: f32 },
+    Heal { player: u8, amount: f32 },
+    /// He has lost no more than so much by this hero (0: by all of them) until all else is done or the time is over.
+    Spare { player: u8, amount: f32 },
+}
+impl Goal {
+    /// It is kept to, not reached.
+    pub fn is_a_limit(&self) -> bool {
+        matches!(self, Self::Survive | Self::Spare { .. })
+    }
+}
+/// Nothing but the time can end it.
+pub fn needs_time(goals: &[Goal]) -> bool {
+    goals.contains(&Goal::Survive) || !goals.is_empty() && goals.iter().all(Goal::is_a_limit)
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "is", rename_all = "snake_case")]
 pub enum When {
     /// Seconds from the beginning.
     Time { seconds: f32 },
+    /// ... or so many as comes out, between these two: others at every try.
+    Between { from: f32, to: f32 },
     /// The user presses it, as often as he likes.
     Key { combo: String },
     /// One's own hero comes into the zone.
@@ -76,6 +102,9 @@ pub enum Does {
         at: [f32; 2],
         #[serde(default, skip_serializing_if = "Option::is_none")]
         attack: Option<[f32; 2]>,
+        /// Somewhere in so wide a circle about the place.
+        #[serde(default, skip_serializing_if = "is_nothing")]
+        spread: f32,
     },
     /// The map's own waves of minions.
     Waves { on: bool },
@@ -88,11 +117,11 @@ pub enum Does {
     /// The hero is led by the game's AI from now on, or stands.
     Ai { player: u8, on: bool, difficulty: u8 },
     /// The hero goes there, fighting on the way or not.
-    Go { player: u8, to: [f32; 2], attack: bool },
+    Go { player: u8, to: [f32; 2], attack: bool, #[serde(default, skip_serializing_if = "is_nothing")] spread: f32 },
     /// The AI leads the hero after another one, wherever that goes (play/hands.rs, `hunt`).
     Hunt { player: u8, prey: u8, difficulty: u8 },
     /// The hero stands there at once, alive and as new.
-    Bring { player: u8, to: [f32; 2] },
+    Bring { player: u8, to: [f32; 2], #[serde(default, skip_serializing_if = "is_nothing")] spread: f32 },
     /// One of the user's animations (animations/mod.rs); empty: it stops.
     Animate { player: u8, name: String },
     Level { player: u8, level: u8 },
@@ -104,6 +133,25 @@ pub enum Does {
     Away { kind: String },
     /// The match slows down or goes on as always.
     Speed { speed: f32 },
+    /// A behavior of the game's data comes upon the hero or goes, or an effect of them strikes him, by that player's hero (0: by himself). `seconds` 0:
+    /// as the data say.
+    Effect { player: u8, name: String, how: How, by: u8, seconds: f32 },
+    /// The button of this slot is ready in so many seconds, whatever ability lies there.
+    Cooldown { player: u8, slot: String, seconds: f32 },
+    /// It has so many charges.
+    Charges { player: u8, slot: String, left: u8 },
+    /// "TIER:BUTTON", both from 1: in the place of the other one of its tier, or the tier is free again.
+    Talent { player: u8, talent: String, on: bool },
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum How {
+    Put,
+    Take,
+    Strike,
+}
+fn is_nothing(x: &f32) -> bool {
+    *x == 0.0
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Step {
@@ -146,6 +194,13 @@ impl Default for Mission {
         Self { title: String::new(), note: String::new(), starts: When::Time { seconds: 0.0 }, scene: Vec::new(), by_itself: false, countdown: 3, goals: Vec::new(), seconds: 0, steps: Vec::new() }
     }
 }
+/// One turn in a combo of several heroes: whose it is, the buttons he presses in it, and what it is for.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Beat {
+    pub player: u8,
+    pub slots: Vec<String>,
+    pub text: String,
+}
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Scenario {
@@ -174,6 +229,10 @@ pub struct Scenario {
     pub plan: Plan,
     /// No more than so many abilities of the others' habits may hit (0: as many as there are).
     pub hits: u32,
+    /// No more than so many percent of the damage of the pupil's weapon may be lost because it waited for him to shoot (0: it is not counted).
+    pub lost: u32,
+    /// The pupil sees only what his own side sees; on the client's own grounds (engine_training.rs, `has_our_script`).
+    pub fog: bool,
     /// Nobody of these may ever have less life than so many percent.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub healthy: Vec<(u8, f32)>,
@@ -182,12 +241,23 @@ pub struct Scenario {
     /// The pupil chooses one of four levels before it begins: the habits play better or worse by it (habit.rs, `eased`).
     pub by_level: bool,
     pub marks: Vec<Drawn>,
+    /// Who may come out instead, and the line about which left and right may change places: another draw at every try (chance.rs).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<Other>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mirror: Option<[f32; 2]>,
+    /// The combo of several heroes, told step by step beside the picture.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beats: Vec<Beat>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub land: BTreeMap<String, Value>,
     pub place: Vec<String>,
 }
-/// A decoration or an order in a file somebody else has made is one line: nothing but these come into the placement.
-const PLACED: [&str; 10] = ["look", "hero", "unit", "move", "vitals", "level", "talent", "stacks", "owner", "#"];
+/// A decoration or an order in a file somebody else has made is one line: nothing but these come into the placement. All that `arena` of
+/// play/tactics.rs writes has to be among them, what is upon a hero as well (`of` of play/conditions.rs: the last three).
+const PLACED: [&str; 13] = ["look", "hero", "unit", "move", "vitals", "level", "talent", "stacks", "owner", "#", "cooldown", "charge", "buff"];
+pub const NO_TIME: &str = "Чтобы продержаться или не получить лишнего урона, нужно время: сколько секунд?";
+const BROKEN: &str = "Файл сценария повреждён";
 impl Scenario {
     /// The same one at the level the pupil has chosen.
     pub fn at_level(&self, level: usize) -> Self {
@@ -210,11 +280,17 @@ impl Scenario {
         if version > u64::from(VERSION) {
             return Err("Сценарий сделан в более новой версии программы".to_owned());
         }
-        let scenario: Self = serde_json::from_str(text).map_err(|why| format!("Файл сценария повреждён: {why}"))?;
+        Self::whole(text).map_err(|why| format!("{BROKEN}: {why}"))
+    }
+    /// What the text says, or only what is wrong in it.
+    fn whole(text: &str) -> Result<Self, String> {
+        let scenario = Self { version: VERSION, ..serde_json::from_str(text).map_err(|why| why.to_string())? };
         scenario.is_whole().map(|()| scenario)
     }
     pub fn write(&self) -> String {
-        serde_json::to_string_pretty(&Self { version: VERSION, ..self.clone() }).unwrap_or_default()
+        let write = |version: u32| serde_json::to_string_pretty(&Self { version, ..self.clone() }).unwrap_or_default();
+        let text = write(1);
+        if SINCE_2.iter().any(|new| text.contains(new)) { write(VERSION) } else { text }
     }
     /// What of it can be said wrong by a file, in the user's words.
     fn is_whole(&self) -> Result<(), String> {
@@ -222,14 +298,16 @@ impl Scenario {
         let real = |all: &[f32]| all.iter().all(|x| x.is_finite());
         let goals = self.missions.iter().flat_map(|one| &one.goals).chain(&self.goals).chain(self.plan.goals()).all(|goal| match goal {
             Goal::Kill { player } | Goal::Dodge { player, .. } | Goal::Land { player, .. } => *player <= 10,
+            Goal::Deal { player, amount } | Goal::Heal { player, amount } | Goal::Spare { player, amount } => *player <= 10 && real(&[*amount]),
             Goal::Stay { player: one, reach, seconds } => player(*one) && real(&[*reach, *seconds]),
             Goal::Destroy { kind, .. } => !kind.is_empty(),
-            Goal::Survive | Goal::Slay { .. } => true,
+            Goal::Survive | Goal::Slay { .. } | Goal::Combo { .. } => true,
             Goal::Reach { zone } => real(zone),
             Goal::Hold { zone, seconds } => real(zone) && real(&[*seconds]),
         });
         let when = |when: &When| match when {
             When::Time { seconds } => real(&[*seconds]),
+            When::Between { from, to } => real(&[*from, *to]),
             When::Key { .. } => true,
             When::Enter { zone } => real(zone),
             When::Death { player: one } | When::Weak { player: one, .. } => player(*one),
@@ -244,16 +322,26 @@ impl Scenario {
                 Does::Behave { player: one, habit } => player(*one) && habit.is_real(),
                 Does::Free { player: one } => player(*one),
                 Does::Away { kind } => is_a_name(kind),
-                Does::Units { kind, player, at, attack, .. } => is_a_name(kind) && *player <= 15 && real(at) && attack.is_none_or(|to| real(&to)),
+                Does::Units { kind, player, at, attack, spread, .. } => is_a_name(kind) && *player <= 15 && real(at) && real(&[*spread]) && attack.is_none_or(|to| real(&to)),
                 Does::Vitals { player: one, .. } | Does::Refresh { player: one } | Does::Quests { player: one } | Does::Ai { player: one, .. } | Does::Animate { player: one, .. } | Does::Level { player: one, .. } => player(*one),
-                Does::Go { player: one, to, .. } | Does::Bring { player: one, to } => player(*one) && real(to),
+                Does::Go { player: one, to, spread, .. } | Does::Bring { player: one, to, spread } => player(*one) && real(to) && real(&[*spread]),
+                Does::Effect { player: one, name, by, seconds, .. } => player(*one) && *by <= 10 && (name.is_empty() || is_a_name(name)) && real(&[*seconds]),
+                Does::Cooldown { player: one, slot, seconds } => player(*one) && is_a_name(slot) && real(&[*seconds]),
+                Does::Charges { player: one, slot, .. } => player(*one) && is_a_name(slot),
+                Does::Talent { player: one, talent, .. } => player(*one) && talent.chars().all(|c| c.is_ascii_digit() || c == ':'),
                 Does::Hunt { player: one, prey, .. } => player(*one) && player(*prey),
                 Does::Say { .. } | Does::Waves { .. } | Does::Speed { .. } => true,
             })
         });
-        let place = self.place.iter().all(|line| PLACED.contains(&line.split_whitespace().next().unwrap_or("#")) && !line.contains('\t'));
-        if !player(self.you) || !plan || self.healthy.iter().any(|one| !player(one.0)) || !goals || !steps || !missions || !place || self.guard.iter().any(|one| !player(*one)) || self.leaders.iter().any(|led| !player(led.player)) {
-            return Err("Файл сценария повреждён".to_owned());
+        let people = player(self.you) && self.guard.iter().all(|one| player(*one)) && self.leaders.iter().all(|led| player(led.player)) && self.healthy.iter().all(|one| player(one.0))
+            && self.others.iter().all(|one| player(one.player) && one.heroes.iter().all(|hero| is_a_name(hero))) && self.mirror.is_none_or(|at| real(&at));
+        let strange = self.place.iter().find(|line| line.contains('\t') || !PLACED.contains(&line.split_whitespace().next().unwrap_or("#")));
+        if let Some(line) = strange {
+            return Err(format!("непонятная строка в расстановке: «{}»", line.chars().take(60).collect::<String>()));
+        }
+        let parts = [(people, "в правилах назван игрок, которого не бывает"), (goals, "ошибка в одной из целей"), (steps, "ошибка в одном из событий или действий"), (missions, "ошибка в одном из заданий"), (plan, "ошибка в узлах или связях плана")];
+        if let Some((_, why)) = parts.iter().find(|part| !part.0) {
+            return Err((*why).to_owned());
         }
         Ok(())
     }
@@ -277,7 +365,7 @@ impl Scenario {
             Act::Wait { when } => Some(Step { when: when.clone(), does: Does::Waves { on: true } }),
             _ => None,
         }).collect();
-        let tasks: Vec<Goal> = self.plan.goals().filter(|goal| **goal != Goal::Survive).cloned().collect();
+        let tasks: Vec<Goal> = self.plan.goals().filter(|goal| !goal.is_a_limit()).cloned().collect();
         if let Some(why) = self.part_lacks(&tasks, 0, &planned) {
             return Some(why);
         }
@@ -291,17 +379,27 @@ impl Scenario {
             return Some("У задания по клавише не выбрана клавиша");
         }
         let parts = std::iter::once((&self.goals, self.seconds, &self.steps)).chain(self.missions.iter().map(|one| (&one.goals, one.seconds, &one.steps)));
+        // with a plan or missions it is they that end it
+        let is_all = self.missions.is_empty() && self.plan.is_empty();
+        let limits = self.goals.iter().any(|goal| matches!(goal, Goal::Spare { .. }));
+        if is_all && limits && needs_time(&self.goals) && self.seconds == 0 || self.missions.iter().any(|one| needs_time(&one.goals) && one.seconds == 0) {
+            return Some(NO_TIME);
+        }
         parts.into_iter().find_map(|(goals, seconds, steps)| self.part_lacks(goals, seconds, steps))
     }
-    fn part_lacks(&self, goals: &[Goal], seconds: u32, steps: &[Step]) -> Option<&'static str> {
+    pub(super) fn part_lacks(&self, goals: &[Goal], seconds: u32, steps: &[Step]) -> Option<&'static str> {
         if goals.contains(&Goal::Survive) && seconds == 0 {
-            Some("Чтобы продержаться, нужно время: сколько секунд?")
+            Some(NO_TIME)
         } else if goals.iter().any(|goal| matches!(goal, Goal::Reach { zone } | Goal::Hold { zone, .. } if zone[2] <= 0.0)) {
             Some("У цели не обведена зона")
         } else if steps.iter().any(|step| matches!(&step.when, When::Enter { zone } if zone[2] <= 0.0)) {
             Some("У события не обведена зона")
         } else if steps.iter().any(|step| matches!(&step.does, Does::Units { at, .. } | Does::Go { to: at, .. } | Does::Bring { to: at, .. } if *at == [0.0; 2])) {
             Some("У события не показано место на поле")
+        } else if steps.iter().any(|step| matches!(&step.does, Does::Effect { name, .. } if name.is_empty())) {
+            Some("Не выбран эффект, который надо наложить")
+        } else if steps.iter().any(|step| matches!(&step.does, Does::Talent { talent, .. } if talent.is_empty())) {
+            Some("Не выбран талант")
         } else if steps.iter().any(|step| matches!(&step.does, Does::Behave { habit, .. } if habit.lacks_a_place())) {
             Some("У повадки не показаны область или маршрут")
         } else if steps.iter().any(|step| matches!(&step.does, Does::Hunt { player, .. } if *player == self.you)) {
@@ -326,6 +424,10 @@ impl Scenario {
             let mut words = line.split_whitespace();
             Some((words.next()?.parse().ok()?, words.next()?.to_owned()))
         }).collect()
+    }
+    pub fn every_habit(&self) -> impl Iterator<Item = (u8, &Habit)> {
+        let of_the_missions = self.missions.iter().flat_map(|one| &one.steps);
+        self.steps.iter().chain(of_the_missions).map(|step| &step.does).chain(self.plan.does()).filter_map(|does| if let Does::Behave { player, habit } = does { Some((*player, habit)) } else { None })
     }
     /// Where each of the heroes stands, and which way it looks.
     pub fn places(&self) -> Vec<(u8, [f32; 2], f32)> {
@@ -366,6 +468,7 @@ impl Scenario {
         });
         self.leaders.retain(|led| !players.contains(&led.player));
         self.guard.retain(|player| !players.contains(player));
+        self.others.retain(|one| !players.contains(&one.player));
         self
     }
     /// The map of one's own it stands on.
@@ -438,11 +541,14 @@ fn free(title: &str) -> PathBuf {
     let name = if plain.is_empty() { "Сценарий".to_owned() } else { plain };
     (1..).map(|k| folder().join(if k == 1 { format!("{name}.{ENDING}") } else { format!("{name} {k}.{ENDING}") })).find(|file| !file.exists()).unwrap_or_default()
 }
-/// Into the library: in the place of `file`, or as a new one. An old task becomes a file of the new kind beside it.
+/// Into the library: in the place of `file`, or as a new one. An old task becomes a file of the new kind beside it. What could not be read again is not
+/// written, and the file that was there stays as it was.
 pub fn keep(what: &Scenario, file: Option<&Path>) -> Result<PathBuf, String> {
     let file = file.filter(|file| file.extension().is_some_and(|ending| ending.eq_ignore_ascii_case(ENDING))).map_or_else(|| free(&what.title), Path::to_path_buf);
+    let text = what.write();
+    Scenario::whole(&text).map_err(|why| format!("Сценарий не сохранён: {why}"))?;
     let new = file.with_extension("new");
-    std::fs::create_dir_all(folder()).and_then(|()| std::fs::write(&new, what.write())).and_then(|()| std::fs::rename(&new, &file)).map_err(|why| format!("Сценарий не сохранился: {why}"))?;
+    std::fs::create_dir_all(folder()).and_then(|()| std::fs::write(&new, text)).and_then(|()| std::fs::rename(&new, &file)).map_err(|why| format!("Сценарий не сохранился: {why}"))?;
     Ok(file)
 }
 
@@ -500,11 +606,11 @@ mod tests {
             guard: vec![2], seconds: 30, abilities: 4,
             steps: vec![
                 Step { when: When::Time { seconds: 3.0 }, does: Does::Say { text: "Идут".into(), seconds: 2.0 } },
-                Step { when: When::Key { combo: "F6".into() }, does: Does::Units { kind: "Footman".into(), player: 12, count: 4, at: [1.0, 2.0], attack: Some([5.0, 6.0]) } },
+                Step { when: When::Key { combo: "F6".into() }, does: Does::Units { kind: "Footman".into(), player: 12, count: 4, at: [1.0, 2.0], attack: Some([5.0, 6.0]), spread: 2.0 } },
             ],
             missions: vec![Mission {
                 title: "Ганг".into(), starts: When::Enter { zone: [30.0, 40.0, 4.0] }, scene: vec![Shot { text: "Вас ждут".into(), ..Default::default() }], goals: vec![Goal::Survive, Goal::Slay { count: 2 }], seconds: 45,
-                steps: vec![Step { when: When::Time { seconds: 0.0 }, does: Does::Hunt { player: 6, prey: 1, difficulty: 14 } }, Step { when: When::Time { seconds: 0.0 }, does: Does::Bring { player: 6, to: [50.0, 50.0] } }], ..Default::default()
+                steps: vec![Step { when: When::Time { seconds: 0.0 }, does: Does::Hunt { player: 6, prey: 1, difficulty: 14 } }, Step { when: When::Time { seconds: 0.0 }, does: Does::Bring { player: 6, to: [50.0, 50.0], spread: 0.0 } }], ..Default::default()
             }],
             marks: vec![Drawn { zone: true, color: 2, from: [10.0, 20.0], to: [13.0, 20.0], figure: None }],
             place: ["look 1 - -", "hero 1 Jaina 20 30 10 1:1,4:2", "move 0 20.5 30 90", "vitals 0 100 50", "look 6 - -", "hero 6 Raynor 25 30 10", "move 0 25 30 180", "stacks 6 - 0", "unit Footman 12 4 5", "move 0 4 5 0"].map(str::to_owned).to_vec(),
@@ -522,6 +628,74 @@ mod tests {
         let mut bad = one();
         bad.place.push("open\tC:\\x\ty".into());
         assert!(Scenario::read(&bad.write()).is_err());
+    }
+    /// All that the engine writes of what stands there can be read again: a button pressed while the builder was open made a file nobody could open.
+    #[test]
+    fn what_the_engine_places() {
+        use hots_play::play::live::{line, Command::*};
+        let at = [20.0, 30.0];
+        let mut hurt = one();
+        hurt.place = [
+            Look { player: 1, skin: String::new(), mount: String::new() },
+            Hero { player: 1, hero: "Raynor".into(), at, level: 10, talents: vec!["1:1".into()] },
+            Stacks { player: 1, quest: "RaynorQuest".into(), count: 3 },
+            Move { unit: 0, at, facing: 90.0 },
+            Vitals { unit: 0, life: 900.5, energy: 400.0 },
+            Cooldown { unit: 0, link: "Abil/RaynorPenetratingRound".into(), left: 8.1875 },
+            Charge { unit: 0, link: "Abil/Some".into(), used: 1.0, left: 2.5 },
+            Buff { unit: 0, name: "Stun".into(), by: 6, count: 1, lasts: 1.5 },
+            Unit { kind: "Footman".into(), player: 12, at },
+        ].iter().map(line).collect();
+        assert_eq!(Scenario::read(&hurt.write()), Ok(hurt.clone()));
+        // he goes with all that is upon him
+        assert_eq!(hurt.without(&[1]).place, ["unit Footman 12 20 30"]);
+    }
+    /// All that came on 2027-01-02 goes into a file and comes back, and what is not chosen yet is said.
+    #[test]
+    fn the_newer_deeds_and_goals() {
+        let at_once = |does: Does| Step { when: When::Between { from: 1.0, to: 4.0 }, does };
+        let all = Scenario {
+            goals: vec![Goal::Deal { player: 6, amount: 2000.0 }, Goal::Heal { player: 0, amount: 500.0 }, Goal::Spare { player: 0, amount: 900.0 }],
+            steps: vec![
+                at_once(Does::Effect { player: 1, name: "Stun".into(), how: How::Put, by: 6, seconds: 1.5 }), at_once(Does::Cooldown { player: 1, slot: "Ability1".into(), seconds: 9.0 }),
+                at_once(Does::Charges { player: 1, slot: "Ability2".into(), left: 1 }), at_once(Does::Talent { player: 1, talent: "4:2".into(), on: true }),
+            ],
+            others: vec![Other { player: 6, heroes: vec!["Stitches".into()] }], mirror: Some([40.0, 40.0]), ..one()
+        };
+        assert_eq!(Scenario::read(&all.write()), Ok(all.clone()));
+        assert_eq!(all.lacks(), None);
+        let empty = |does: Does| Scenario { steps: vec![at_once(does)], ..all.clone() }.lacks().unwrap();
+        assert!(empty(Does::Effect { player: 1, name: String::new(), how: How::Put, by: 0, seconds: 0.0 }).contains("эффект") && empty(Does::Talent { player: 1, talent: String::new(), on: true }).contains("талант"));
+        let alone = Scenario { goals: vec![Goal::Spare { player: 0, amount: 900.0 }], missions: Vec::new(), seconds: 0, ..one() };
+        assert_eq!(alone.lacks(), Some(NO_TIME));
+        assert_eq!(Scenario { seconds: 20, ..alone }.lacks(), None);
+        // it was 7.1 that wrote the units without a spread
+        assert!(!one().write().contains("\"spread\": 0"));
+    }
+    /// Alpha 7.1 knows nothing of what came after it and says so, and can read whatever has none of it.
+    #[test]
+    fn what_an_older_client_can_read() {
+        let version = |one: Scenario| serde_json::from_str::<Value>(&one.write()).unwrap()["version"].as_u64();
+        let old = Scenario { steps: Vec::new(), missions: Vec::new(), plan: Plan::default(), place: vec!["hero 1 Jaina 10 30 10".into()], title: "\"spread\": 2".into(), ..one() };
+        assert_eq!(version(old.clone()), Some(1));
+        assert_eq!(version(Scenario { mirror: Some([1.0, 2.0]), ..old.clone() }), Some(2));
+        assert_eq!(version(Scenario { goals: vec![Goal::Deal { player: 0, amount: 5.0 }], ..old.clone() }), Some(2));
+        assert_eq!(version(Scenario { place: vec!["hero 1 Jaina 10 30 10".into(), "cooldown 0 Abil/X 3".into()], ..old }), Some(2));
+    }
+    #[test]
+    fn what_cannot_be_read_is_not_written() {
+        let file = std::env::temp_dir().join(format!("tank-field-keep-{}.{ENDING}", std::process::id()));
+        std::fs::write(&file, "before").unwrap();
+        let mut bad = one();
+        bad.place.push("order 5 - 0 none".into());
+        let why = keep(&bad, Some(&file)).unwrap_err();
+        assert!(why.starts_with("Сценарий не сохранён: ") && why.contains("order 5"), "{why}");
+        // a number that is none becomes null in the file
+        let why = keep(&Scenario { healthy: vec![(1, f32::NAN)], ..one() }, Some(&file)).unwrap_err();
+        assert!(why.starts_with("Сценарий не сохранён: "), "{why}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "before");
+        std::fs::remove_file(&file).unwrap();
+        assert!(Scenario::read(&Scenario { you: 0, ..one() }.write()).unwrap_err().contains("назван игрок"));
     }
     #[test]
     fn the_heroes_and_one_less() {

@@ -1651,11 +1651,11 @@ fn project_license(ui: &mut egui::Ui) {
         kit::window(icons::INFO, "О программе", "license dialog")
             .open(&mut open).default_size([660.0, 500.0]).vscroll(true).show(ui.ctx(), |ui| {
                 ui.heading("Tank Field by Onikri");
-                ui.label("Alpha 7.2   ·   Copyright (c) 2026-2027 Onikri");
+                ui.label("Alpha 8   ·   Copyright (c) 2026-2027 Onikri");
                 ui.hyperlink("https://github.com/Onikri/TankField");
                 ui.separator();
                 ui.label("Исходный код Tank Field этой версии доступен по лицензии CPAL-1.0. Условия показа авторства указаны в разделе 14 и приложении B.");
-                ui.hyperlink_to("Исходный код Alpha 7.2", "https://github.com/Onikri/TankField/tree/v0.1.0-alpha.7.2");
+                ui.hyperlink_to("Исходный код Alpha 8", "https://github.com/Onikri/TankField/tree/v0.1.0-alpha.8");
                 ui.label("Сторонние компоненты сохраняют свои лицензии. Права на материалы Blizzard не предоставляются.");
                 ui.collapsing("CascLib", |ui| { ui.label(include_str!("../../../tools/community/CascLib-LICENSE.txt")); });
                 ui.separator();

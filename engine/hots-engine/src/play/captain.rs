@@ -669,7 +669,12 @@ pub unsafe fn told() {
     if !says() { return }
     let now = super::super::super::LOOP;
     // the script's table of handles: how many of its places are taken (when it is full the engine stands still for good)
-    if now % 960 == 0 { let used = r32(img(0x4120994)) as u64; eprintln!("HANDLES {now} {} of {used} ever", (0..used).filter(|k| r64(img(0x4020990) + 16 * k + 8) != 0).count()) }
+    if now % 960 == 0 {
+        let used = r32(img(0x4120994)) as u64;
+        let mut kinds = std::collections::BTreeMap::<u16, u32>::new();
+        for k in (0..used).filter(|k| r64(img(0x4020990) + 16 * k + 8) != 0) { *kinds.entry(r16(img(0x4020990) + 16 * k + 6)).or_default() += 1 }
+        eprintln!("HANDLES {now} {} of {used} ever, by kind {kinds:?}", kinds.values().sum::<u32>())
+    }
     if now == 400 { for (k, l) in lanes().iter().enumerate() { eprintln!("LANE {k} {:.0} cells, {:?} ... {:?}; {} cells of bushes", long(l), l[0], l[l.len() - 1], (0..65536).filter(|c| is_bush([(c % 256) as f32, (c / 256) as f32])).count()) } }
     for p in 1..=10u8 {
         let Some(tag) = fighter(p) else { continue };

@@ -1,7 +1,11 @@
 //! The tab "Сценарии": the user's scenarios and training maps, how a new one is begun, and where files of others are taken in.
+mod combos;
 use super::builder;
+use super::guide;
 use super::missions::{self, Ready};
+use super::plan::Act;
 use super::scenario::{self, Entry, Scenario};
+use super::steps::{self, Ask};
 use super::tasks::{self, Purpose, Score};
 use super::trainings::{self, Role, Training};
 use crate::egui::{self, Align, Align2, Color32, FontId, Layout, Pos2, Rect, RichText, Sense, Vec2};
@@ -22,6 +26,8 @@ enum Part {
     /// Those that are there from the beginning.
     #[default]
     Ready,
+    /// Combos of several heroes.
+    Combos,
     Maps,
 }
 /// What the user wants, as soon as the engine can do it.
@@ -29,8 +35,11 @@ enum Wish {
     Scenario(Box<Scenario>, Option<PathBuf>, Purpose),
     /// With this hero, at this level.
     Training(&'static Training, String, usize),
+    Wombo(&'static super::wombo::Wombo, String, usize),
     /// The builder on what is open now.
     Here,
+    /// A training the user makes while every step is told him (guide.rs).
+    Example,
     NewMap { ground: String, name: String },
     Map(PathBuf),
 }
@@ -38,6 +47,8 @@ enum Wish {
 struct New {
     name: String,
     ground: String,
+    /// It is made step by step; what was answered is in `Library::answers`.
+    by_steps: bool,
 }
 #[derive(Default)]
 pub struct Library {
@@ -50,6 +61,10 @@ pub struct Library {
     /// The window of a new scenario, of a new map.
     new_one: Option<New>,
     new_map: Option<New>,
+    /// What the user has answered of a training made by steps; it stays when the window is closed.
+    answers: Ask,
+    /// The page that tells how a training is made.
+    pub guide: bool,
     to_delete: Option<PathBuf>,
     chosen: Option<Receiver<Vec<PathBuf>>>,
     wish: Option<Wish>,
@@ -105,11 +120,21 @@ pub fn go_on(app: &mut NativeApp) {
     }
     let done = match app.library.wish.take() {
         Some(Wish::Scenario(what, file, purpose)) => {
+            engine.lessons.coach = guide::Coach::default();
             tasks::start(engine, *what, file, purpose);
             Ok(())
         }
         Some(Wish::Training(one, hero, level)) => {
             tasks::start_training(engine, one, &hero, level);
+            Ok(())
+        }
+        Some(Wish::Wombo(one, hero, level)) => {
+            tasks::start_wombo(engine, one, &hero, level);
+            Ok(())
+        }
+        Some(Wish::Example) => {
+            tasks::start(engine, trainings::blank(), None, Purpose::Edit);
+            engine.lessons.coach.begin();
             Ok(())
         }
         Some(Wish::Here) => {
@@ -157,10 +182,11 @@ pub fn page(context: &egui::Context, app: &mut NativeApp) {
         egui::ScrollArea::vertical().id_salt(("scenarios page", library.part as u8)).auto_shrink([false, false]).show(ui, |ui| match library.part {
             Part::Situations => situations(ui, app, &mut library, &p),
             Part::Ready => all_trainings(ui, app, &mut library, &p),
+            Part::Combos => combos::page(ui, app, &mut library, &p),
             Part::Maps => maps(ui, &mut library, &p),
         });
     });
-    let unkept = app.engine.as_ref().is_some_and(builder::is_changed);
+    let unkept = is_unkept(app);
     if library.wish.as_ref().is_some_and(|wish| unkept && !matches!(wish, Wish::Here)) && library.in_doubt.is_none() {
         library.in_doubt = library.wish.take();
     }
@@ -169,6 +195,36 @@ pub fn page(context: &egui::Context, app: &mut NativeApp) {
     ask_to_delete(context, &mut library);
     in_doubt(context, &mut library); // last: what it lets go is not asked about again
     app.library = library;
+    guide_window(context, app);
+}
+
+fn is_unkept(app: &NativeApp) -> bool {
+    app.engine.as_ref().is_some_and(builder::is_changed)
+}
+/// How a training is made, over any page.
+pub fn guide_window(context: &egui::Context, app: &mut NativeApp) {
+    if !app.library.guide {
+        return;
+    }
+    let mut begins = false;
+    let stays = dialog_of(context, "guide", "Как собрать тренировку", 620.0, |ui| {
+        begins = guide::page(ui);
+        !begins
+    });
+    app.library.guide = stays;
+    if begins {
+        example(app);
+    }
+}
+fn example(app: &mut NativeApp) {
+    app.library.new_one = None;
+    // what the builder has not kept is asked about on the page of the scenarios
+    if is_unkept(app) {
+        app.library.in_doubt = Some(Wish::Example);
+        app.workspace = Workspace::Scenarios;
+    } else {
+        app.library.wish = Some(Wish::Example);
+    }
 }
 
 fn head(ui: &mut egui::Ui, app: &NativeApp, library: &mut Library, p: &Palette) {
@@ -178,17 +234,20 @@ fn head(ui: &mut egui::Ui, app: &NativeApp, library: &mut Library, p: &Palette) 
         ui.add_space(18.0);
         let count = |what: &str, many: usize| if many == 0 { what.to_owned() } else { format!("{what}  {many}") };
         let (situations, maps) = (count("Мои сценарии", library.all.len()), count("Тренировочные карты", library.maps.len()));
-        kit::segmented(ui, "scenarios-part", &mut library.part, &[(Part::Ready, "Тренировки", None), (Part::Situations, &situations, None), (Part::Maps, &maps, None)]);
+        kit::segmented(ui, "scenarios-part", &mut library.part, &[(Part::Ready, "Тренировки", None), (Part::Combos, "Вомбо-комбо", None), (Part::Situations, &situations, None), (Part::Maps, &maps, None)]);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let is_built_here = app.engine.as_ref().is_some_and(|engine| engine.lessons.builder.open);
             match library.part {
-                Part::Situations | Part::Ready => {
+                Part::Situations | Part::Ready | Part::Combos => {
                     if kit::button(ui, Some(icons::PLUS), "Создать сценарий", true).clicked() {
                         library.new_one = Some(New { ground: crate::engine_training::DEFAULT.to_owned(), ..Default::default() });
                     }
                     if kit::button(ui, Some(icons::DOWNLOAD_SIMPLE), "Добавить файл", false).clicked() && library.chosen.is_none() {
                         library.chosen = Some(crate::animations::dialog::choose("Сценарий", "Сценарии", &format!("*.{};*.task.txt", scenario::ENDING)));
+                    }
+                    if kit::icon_button(ui, icons::QUESTION, false, true, "Как собрать тренировку", None).clicked() {
+                        library.guide = true;
                     }
                 }
                 Part::Maps => {
@@ -207,11 +266,14 @@ fn head(ui: &mut egui::Ui, app: &NativeApp, library: &mut Library, p: &Palette) 
 
 const CARD: Vec2 = Vec2::new(330.0, 214.0);
 /// Cards side by side, as many as there is room for.
-fn grid(ui: &mut egui::Ui, count: usize, mut one: impl FnMut(&mut egui::Ui, usize)) {
+fn grid(ui: &mut egui::Ui, count: usize, one: impl FnMut(&mut egui::Ui, usize)) {
+    grid_of(ui, count, CARD.y, one);
+}
+fn grid_of(ui: &mut egui::Ui, count: usize, high: f32, mut one: impl FnMut(&mut egui::Ui, usize)) {
     let gap = 12.0;
     let columns = (((ui.available_width() + gap) / (CARD.x + gap)) as usize).max(1);
     // as wide as the row lets them be
-    let size = Vec2::new(((ui.available_width() - gap * (columns - 1) as f32) / columns as f32).clamp(CARD.x.min(ui.available_width()), 460.0), CARD.y);
+    let size = Vec2::new(((ui.available_width() - gap * (columns - 1) as f32) / columns as f32).clamp(CARD.x.min(ui.available_width()), 460.0), high);
     for row in (0..count).collect::<Vec<_>>().chunks(columns) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
@@ -243,10 +305,13 @@ fn frame(ui: &mut egui::Ui, p: &Palette, ground: &str) -> (Rect, Rect) {
     tinted(ui, p, ground.bytes().fold(7u32, |sum, byte| sum.wrapping_mul(31).wrapping_add(byte.into())) % 360)
 }
 fn tinted(ui: &mut egui::Ui, p: &Palette, hue: u32) -> (Rect, Rect) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), CARD.y), Sense::hover());
+    tinted_of(ui, p, hue, CARD.y, 72.0)
+}
+fn tinted_of(ui: &mut egui::Ui, p: &Palette, hue: u32, high: f32, band: f32) -> (Rect, Rect) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), high), Sense::hover());
     let painter = ui.painter();
     painter.rect(rect, 8.0, p.layer, egui::Stroke::new(1.0, p.stroke), egui::StrokeKind::Inside);
-    let band = Rect::from_min_size(rect.min + Vec2::splat(1.0), Vec2::new(rect.width() - 2.0, 72.0));
+    let band = Rect::from_min_size(rect.min + Vec2::splat(1.0), Vec2::new(rect.width() - 2.0, band));
     let color = |value: f32| Color32::from(egui::ecolor::Hsva::new(hue as f32 / 360.0, 0.42, value, 1.0));
     painter.rect_filled(band, egui::CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 }, kit::mix(p.layer, color(0.55), 0.55));
     (rect, band)
@@ -268,11 +333,11 @@ fn chosen(app: &NativeApp, library: &Library, id: &str, first: &str) -> String {
     app.engine.as_ref().and_then(|engine| engine.tactics.hero_of(Some(unit)).cloned()).unwrap_or_else(|| unit.trim_start_matches("Hero").to_owned())
 }
 /// The four levels as buttons in a row, each with the medal it has; the chosen one is filled.
-fn levels(ui: &mut egui::Ui, p: &Palette, library: &mut Library, one: &'static Training) {
+fn levels(ui: &mut egui::Ui, p: &Palette, library: &mut Library, id: &'static str, result_of: &dyn Fn(usize) -> String) {
     // the first level not done yet, till the user chooses
-    let done = |library: &Library, level: usize| library.scores.get(&one.result_of(level)).copied().unwrap_or_default();
+    let done = |library: &Library, level: usize| library.scores.get(&result_of(level)).copied().unwrap_or_default();
     let next = (0..4).find(|level| done(library, *level).wins == 0).unwrap_or(3);
-    let now = library.levels.get(one.id).copied().unwrap_or(next);
+    let now = library.levels.get(id).copied().unwrap_or(next);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         let width = (ui.available_width() - 12.0) / 4.0;
@@ -303,7 +368,7 @@ fn levels(ui: &mut egui::Ui, p: &Palette, library: &mut Library, one: &'static T
                 Score { wins, tries, best, .. } => format!("Решено {wins} из {tries}{}", best.map_or(String::new(), |best| format!(", лучшее время {best:.1} с"))),
             };
             if response.on_hover_text(told).clicked() {
-                library.levels.insert(one.id, level);
+                library.levels.insert(id, level);
             }
         }
     });
@@ -406,7 +471,7 @@ fn training(ui: &mut egui::Ui, app: &NativeApp, library: &mut Library, p: &Palet
             }
         });
         ui.add_space(4.0);
-        levels(ui, p, library, one);
+        levels(ui, p, library, one.id, &|level| one.result_of(level));
     });
 }
 /// The older ones on the client's maps, with any hero.
@@ -455,11 +520,24 @@ fn situations(ui: &mut egui::Ui, app: &mut NativeApp, library: &mut Library, p: 
     let shown: Vec<Entry> = library.all.iter().filter(|one| needle.is_empty() || one.what.as_ref().is_ok_and(|what| format!("{} {} {}", what.title, what.note, ground_name(&what.ground)).to_lowercase().contains(&needle))).cloned().collect();
     if shown.is_empty() {
         let (title, text) = if library.all.is_empty() {
-            ("Здесь будут ваши ситуации", "Расставьте героев на поле или возьмите момент из реплея, задайте цель, и игрок сможет проходить его сколько угодно раз.")
+            ("Здесь будут ваши тренировки", "Соберите свою за пару минут или возьмите момент из реплея. Проходить её можно сколько угодно раз и передать другому файлом.")
         } else {
             ("Ничего не нашлось", "Попробуйте другое слово.")
         };
-        return empty(ui, p, icons::PUZZLE_PIECE, title, text);
+        empty(ui, p, icons::PUZZLE_PIECE, title, text);
+        if library.all.is_empty() {
+            ui.add_space(12.0);
+            ui.vertical_centered(|ui| {
+                if kit::button(ui, Some(icons::LIST_CHECKS), "Собрать первую тренировку по шагам", true).clicked() {
+                    library.new_one = Some(New { ground: crate::engine_training::DEFAULT.to_owned(), by_steps: true, ..Default::default() });
+                }
+                ui.add_space(4.0);
+                if kit::button(ui, Some(icons::QUESTION), "Как это делается", false).clicked() {
+                    library.guide = true;
+                }
+            });
+        }
+        return;
     }
     let in_room = app.engine.as_ref().is_some_and(crate::engine_room::is_in);
     grid(ui, shown.len(), |ui, k| {
@@ -471,7 +549,7 @@ fn situations(ui: &mut egui::Ui, app: &mut NativeApp, library: &mut Library, p: 
         let (rect, band) = frame(ui, p, &what.ground);
         faces(ui, app, what, band, p);
         let name = ground_name(&what.ground);
-        let name = if what.land.is_empty() { name } else { format!("{name}, своя карта") };
+        let name = if what.land.is_empty() || trainings::is_the_arena(&what.ground) { name } else { format!("{name}, своя карта") };
         ui.painter().text(band.left_top() + Vec2::new(12.0, 8.0), Align2::LEFT_TOP, name, FontId::proportional(12.0), Color32::from_white_alpha(215));
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(band.left_bottom() + Vec2::new(12.0, 8.0), rect.max - Vec2::new(12.0, 10.0))));
         let ui = &mut inner;
@@ -479,6 +557,17 @@ fn situations(ui: &mut egui::Ui, app: &mut NativeApp, library: &mut Library, p: 
         ui.add(egui::Label::new(kit::semibold(&what.title, 15.5).color(p.text)).truncate());
         let names: BTreeMap<u8, String> = what.who().into_iter().map(|(player, id)| (player, hero_name(app, &id))).collect();
         let mut goals: Vec<String> = what.goals.iter().map(|goal| tasks::goal_words(goal, what.seconds, |player| names.get(&player).cloned().unwrap_or_else(|| format!("игрок {player}")))).collect();
+        // what a plan asks for, each thing once
+        for node in &what.plan.nodes {
+            if let Act::Task { goals: some, seconds, .. } = &node.what {
+                for goal in some {
+                    let words = tasks::goal_words(goal, *seconds, |player| names.get(&player).cloned().unwrap_or_else(|| format!("игрок {player}")));
+                    if !goals.contains(&words) {
+                        goals.push(words);
+                    }
+                }
+            }
+        }
         if !what.missions.is_empty() {
             let titles: Vec<String> = (0..what.missions.len()).map(|k| tasks::mission_title(what, k)).collect();
             goals.insert(0, format!("Заданий: {} ({})", titles.len(), titles.join(", ")));
@@ -506,7 +595,7 @@ fn situations(ui: &mut egui::Ui, app: &mut NativeApp, library: &mut Library, p: 
                             Err(why) => library.say(why, false),
                         }
                     }
-                    if kit::menu_item(ui, icons::FOLDER_OPEN, "Показать файл", None, true).clicked() {
+                    if kit::menu_item(ui, icons::FOLDER_OPEN, "Показать файл", None, true).on_hover_text("Отправьте этот файл другому человеку: он добавит его кнопкой «Добавить файл» или перетащит в окно").clicked() {
                         crate::animations::show_in_folder(&entry.file);
                     }
                     if kit::menu_item(ui, icons::TRASH, "Удалить", None, true).clicked() {
@@ -523,9 +612,20 @@ fn broken(ui: &mut egui::Ui, p: &Palette, library: &mut Library, file: &Path, wh
     let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(band.left_bottom() + Vec2::new(12.0, 8.0), rect.max - Vec2::new(12.0, 10.0))));
     inner.add(egui::Label::new(kit::semibold(file.file_name().unwrap_or_default().to_string_lossy(), 14.0).color(p.text)).truncate());
     inner.add(egui::Label::new(RichText::new(why).size(12.5).color(p.text_secondary)).wrap());
-    if kit::button(&mut inner, Some(icons::TRASH), "Удалить", false).clicked() {
-        library.to_delete = Some(file.to_owned());
-    }
+    inner.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        if kit::button(ui, Some(icons::FOLDER_OPEN), "Показать файл", false).clicked() {
+            crate::animations::show_in_folder(file);
+        }
+        if kit::button(ui, Some(icons::TRASH), "Удалить", false).clicked() {
+            library.to_delete = Some(file.to_owned());
+        }
+    });
+}
+/// What the game's data calls a hero of the catalog: as the engine says it, or by his unit while it has said nothing yet.
+fn data_name(app: &NativeApp, index: usize) -> String {
+    let Some(hero) = crate::hero_catalog::hero(index) else { return "Raynor".to_owned() };
+    app.engine.as_ref().and_then(|engine| engine.tactics.hero_of(Some(&hero.unit_type)).cloned()).unwrap_or_else(|| hero.unit_type.trim_start_matches("Hero").to_owned())
 }
 fn index_of(app: &NativeApp, id: &str) -> usize {
     // the names of the engine's data are the catalog's unit types, once the engine has told them
@@ -602,10 +702,13 @@ fn maps(ui: &mut egui::Ui, library: &mut Library, p: &Palette) {
 const PROJECT_FILE: &str = "карта.json";
 
 fn dialog(context: &egui::Context, id: &str, title: &str, inside: impl FnOnce(&mut egui::Ui) -> bool) -> bool {
+    dialog_of(context, id, title, 520.0, inside)
+}
+fn dialog_of(context: &egui::Context, id: &str, title: &str, width: f32, inside: impl FnOnce(&mut egui::Ui) -> bool) -> bool {
     let mut stays = true;
     let frame = egui::Frame::popup(&context.style()).inner_margin(egui::Margin::same(20));
     let modal = egui::Modal::new(egui::Id::new(("scenarios", id))).frame(frame).show(context, |ui| {
-        ui.set_width(520.0);
+        ui.set_width(width);
         ui.spacing_mut().item_spacing.y = 8.0;
         ui.horizontal(|ui| {
             ui.label(kit::semibold(title, 20.0));
@@ -625,9 +728,29 @@ fn grounds(ui: &mut egui::Ui, id: &str, ground: &mut String) {
         }
     });
 }
+/// What was answered step by step goes to the builder.
+fn make(app: &NativeApp, library: &mut Library) {
+    let made = library.answers.scenario(&|index| data_name(app, index));
+    library.wish = Some(Wish::Scenario(Box::new(made), None, Purpose::Edit));
+    library.answers = Ask::default();
+}
 /// Where a scenario may come from.
 fn new_scenario(context: &egui::Context, app: &mut NativeApp, library: &mut Library) {
     let Some(mut new) = library.new_one.take() else { return };
+    if new.by_steps {
+        let mut done = steps::Done::Goes;
+        let face = |index: usize| app.hero_portraits.get(index).and_then(Option::as_ref).map(|face| face.id());
+        let stays = dialog_of(context, "steps", "Новая тренировка", 720.0, |ui| {
+            done = steps::show(ui, &mut library.answers, &face);
+            done != steps::Done::Make
+        });
+        if done == steps::Done::Make {
+            make(app, library);
+        }
+        new.by_steps = done != steps::Done::Back;
+        library.new_one = stays.then_some(new);
+        return;
+    }
     let engine = app.engine.as_ref().filter(|engine| engine.stage == Stage::Running);
     let recording = engine.is_some_and(|engine| engine.lessons.match_.recording);
     let here = engine.filter(|engine| !engine.lessons.match_.recording).and_then(field_of);
@@ -637,14 +760,25 @@ fn new_scenario(context: &egui::Context, app: &mut NativeApp, library: &mut Libr
         let p = kit::pal(ui);
         ui.label(RichText::new("С чего начать").size(13.5).color(p.text_secondary));
         let mut stays = true;
-        kit::settings_card(ui, icons::TREE_STRUCTURE, "Арена тренировок", "Готовая арена, два героя и план из узлов: меняйте и дополняйте", |ui| {
+        kit::settings_card(ui, icons::LIST_CHECKS, "Собрать по шагам", "Четыре коротких шага, и тренировка готова", |ui| {
             if kit::button(ui, None, "Начать", true).clicked() {
+                new.by_steps = true;
+            }
+        });
+        kit::settings_card(ui, icons::GRADUATION_CAP, "Пройти пример", "Первый раз здесь? Редактор сам покажет, что и где нажимать", |ui| {
+            if kit::button(ui, None, "Показать", false).clicked() {
+                (library.wish, stays) = (Some(Wish::Example), false);
+            }
+        });
+        ui.label(RichText::new("Или начать иначе").size(13.5).color(p.text_secondary));
+        kit::settings_card(ui, icons::TREE_STRUCTURE, "Пустая арена", "Два героя и короткий план: меняйте и дополняйте сами", |ui| {
+            if kit::button(ui, None, "Начать", false).clicked() {
                 library.wish = Some(Wish::Scenario(Box::new(trainings::blank()), None, Purpose::Edit));
                 stays = false;
             }
         });
         kit::settings_card(ui, icons::MAP_TRIFOLD, "Другое поле", "Выберите карту и расставьте героев сами", |ui| {
-            if kit::button(ui, None, "Начать", true).clicked() {
+            if kit::button(ui, None, "Начать", false).clicked() {
                 let draft = Scenario { ground: new.ground.clone(), you: 1, ..Default::default() };
                 library.wish = Some(Wish::Scenario(Box::new(draft), None, Purpose::Edit));
                 stays = false;
@@ -758,10 +892,27 @@ pub fn automation(app: &mut NativeApp, line: &str) -> Result<(), String> {
     let library = &mut app.library;
     match words[..] {
         [] => app.workspace = Workspace::Scenarios,
-        ["part", part] => library.part = match part { "maps" => Part::Maps, "ready" => Part::Ready, _ => Part::Situations },
+        ["part", part] => library.part = match part { "maps" => Part::Maps, "ready" => Part::Ready, "combos" => Part::Combos, _ => Part::Situations },
         ["new"] => library.new_one = Some(New { ground: crate::engine_training::DEFAULT.to_owned(), ..Default::default() }),
-        ["newmap", ref name @ ..] => library.new_map = Some(New { ground: crate::engine_training::DEFAULT.to_owned(), name: name.join(" ") }),
-        ["close"] => (library.new_one, library.new_map) = (None, None),
+        ["newmap", ref name @ ..] => library.new_map = Some(New { ground: crate::engine_training::DEFAULT.to_owned(), name: name.join(" "), ..Default::default() }),
+        ["close"] => (library.new_one, library.new_map, library.guide) = (None, None, false),
+        // steps [STEP [AIM]] | make | guide | example
+        ["steps", ref rest @ ..] => {
+            let number = |k: usize| rest.get(k).map(|word| word.parse::<usize>().map_err(|_| format!("{word}: a number"))).transpose();
+            if let Some(aim) = number(1)? {
+                library.answers.about(steps::AIMS.get(aim).ok_or("no such aim")?.0);
+            }
+            library.answers.step = number(0)?.unwrap_or(0).min(steps::TITLES.len() - 1);
+            library.new_one = Some(New { ground: crate::engine_training::DEFAULT.to_owned(), by_steps: true, ..Default::default() });
+        }
+        ["make"] => {
+            let made = library.answers.clone();
+            let made = made.scenario(&|index| data_name(app, index));
+            app.library.new_one = None;
+            app.library.wish = Some(Wish::Scenario(Box::new(made), None, Purpose::Edit));
+        }
+        ["guide"] => library.guide = true,
+        ["example"] => example(app),
         ["begin", ground] => library.wish = Some(Wish::Scenario(Box::new(Scenario { ground: ground.to_owned(), you: 1, ..Default::default() }), None, Purpose::Edit)),
         ["map", ref name @ ..] => {
             let name = name.join(" ");

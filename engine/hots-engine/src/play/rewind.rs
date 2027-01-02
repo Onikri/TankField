@@ -26,8 +26,23 @@ pub unsafe fn pin(at: u32) -> bool {
     let mut args = [0; 16];
     args[0] = at as u64;
     args[1] = 2;
-    (save.run)(&args);
+    at_the_boundary(|| { (save.run)(&args); });
     points().contains(&at)
+}
+
+/// Writes a point with the engine's clock of the picture at the boundary of the loop. The frame (0x132a9c0) leaves that clock at a part of the
+/// next loop (0x66e1c0, by the machine's time), and a point keeps it (0x642fb0 reads 0x338b2e0 and 0x338b5a4). On the way back 0xd012b0 itself
+/// takes a step of the scene by it (0x664300 > 0x74fcd0), and our first picture is the boundary: the scene would go back in time. A missile keeps
+/// two samples of its way only, 1/32 s apart at most, and with both of them later than the time asked for 0x1c3b170 and 0x1c3cf40 read at -1.
+unsafe fn at_the_boundary(write: impl FnOnce()) {
+    const PICTURE: u32 = 0x66e1c0;
+    const PART: u64 = 0x338b2e0;
+    let part = r32(img(PART));
+    XMM[0] = 0;
+    call(Target::Rva(PICTURE), &[]);
+    write();
+    XMM[0] = part as u128;
+    call(Target::Rva(PICTURE), &[]);
 }
 
 /// Not where the match stands when it is left backwards: what was done since the loop began is in such a point already and would be done again.
@@ -35,7 +50,7 @@ pub unsafe fn save(args: &[u64]) -> u64 {
     if args[1] == 2 { return 0 }
     let began = Instant::now();
     let before = points();
-    (WRITTEN.unwrap().run)(args);
+    at_the_boundary(|| drop((WRITTEN.unwrap().run)(args)));
     if points() != before { live::point(args[0] as u32); println!("a point at loop {}, {:.3} s", args[0] as u32, began.elapsed().as_secs_f32()); }
     0
 }

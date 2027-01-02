@@ -91,7 +91,7 @@ pub fn of_a_result(name: &str) -> Option<(&'static Training, usize)> {
 const MIDDLE: [f32; 2] = [80.0, 68.0];
 const LAND: &[u8] = include_bytes!("arena.json.gz");
 /// The files of the arena's map, as a scenario carries them.
-fn land() -> &'static BTreeMap<String, Value> {
+pub(super) fn land() -> &'static BTreeMap<String, Value> {
     static LAND_OF: OnceLock<BTreeMap<String, Value>> = OnceLock::new();
     LAND_OF.get_or_init(|| {
         use std::io::Read;
@@ -100,17 +100,17 @@ fn land() -> &'static BTreeMap<String, Value> {
         read.ok().and_then(|_| serde_json::from_str(&text).ok()).unwrap_or_default()
     })
 }
-fn ground() -> String {
+pub(super) fn ground() -> String {
     static GROUND: OnceLock<String> = OnceLock::new();
     GROUND.get_or_init(|| land().get("карта.json").and_then(|card| card["ground"].as_str()).unwrap_or("tank-field").to_owned()).clone()
 }
 pub fn is_the_arena(of: &str) -> bool {
     of == ground()
 }
-fn at(x: f32, y: f32) -> [f32; 2] {
+pub(super) fn at(x: f32, y: f32) -> [f32; 2] {
     [MIDDLE[0] + x, MIDDLE[1] + y]
 }
-const HERO_LEVEL: u8 = 10;
+pub(super) const HERO_LEVEL: u8 = 10;
 fn stand(player: u8, hero: &str, at: [f32; 2], facing: f32, level: u8) -> Vec<String> {
     [
         Command::Look { player, skin: String::new(), mount: String::new() },
@@ -126,7 +126,7 @@ fn on_the_arena(all: &[(u8, &str, [f32; 2], u8)]) -> Scenario {
 
 // ---- what plans are made of
 fn combo(at: u8, every: f32, aim: f32, range: f32, steps: &[&str]) -> Combo {
-    Combo { at, every, aim, range, steps: steps.iter().map(|step| (*step).to_owned()).collect() }
+    Combo { at, every, aim, range, least: 0.0, steps: steps.iter().map(|step| (*step).to_owned()).collect() }
 }
 fn behave(player: u8, habit: Habit) -> Act {
     Act::Do { does: Does::Behave { player, habit } }
@@ -156,6 +156,10 @@ pub const ALL: &[Training] = &[
     Training {
         id: "hook", role: Role::Basics, title: "Увернись от крюка", text: "Стежок держит дистанцию и бросает крюк снова и снова. Увернитесь от восьми.",
         tip: "Не идите по прямой: меняйте направление в момент замаха, а не после него.", heroes: &["Jaina", "Raynor", "LiLi", "DemonHunter"], make: hook,
+    },
+    Training {
+        id: "foghook", role: Role::Basics, title: "Крюк из тумана", text: "Стежок прячется в темноте, выходит на самый край обзора, бросает крюк с предельной дистанции и снова уходит. Увернитесь от восьми.",
+        tip: "Не ждите, пока увидите его: всё время меняйте направление, чтобы ваш следующий шаг нельзя было угадать. Крюк с такой дистанции летит треть секунды, и шага поперёк хватает.", heroes: &["Jaina", "Raynor", "LiLi", "DemonHunter"], make: foghook,
     },
     Training {
         id: "alarak", role: Role::Basics, title: "Прокаст Аларака", text: "Аларак притягивает к себе, вешает молчание и бьёт молнией. Попадайте в него способностями и не давайте себя поймать.",
@@ -214,6 +218,10 @@ pub const ALL: &[Training] = &[
         tip: "Выстрел, шаг, выстрел, шаг. Отходите только между выстрелами, не во время замаха.", heroes: &["Raynor", "DemonHunter", "Jaina", "Falstad"], make: kite,
     },
     Training {
+        id: "stutter", role: Role::Carry, title: "Шаг-выстрел от Вариана", text: "Вариан бежит за вами и бьёт в ближнем бою, его рывок Q не используется. Уходите, стреляя на ходу. Считается урон, потерянный из-за перемещения.",
+        tip: "Выстрел, шаг, выстрел: приказ идти давайте сразу после выстрела, а следующую атаку, как только оружие готово.", heroes: &["DemonHunter", "Fenix", "Raynor"], make: stutter,
+    },
+    Training {
         id: "targets", role: Role::Carry, title: "Быстрая смена целей", text: "Враги появляются в случайных местах. Убивайте каждого, пока не вышло время.",
         tip: "Начинайте движение к следующему ещё до того, как упал предыдущий.", heroes: &["Raynor", "DemonHunter", "Falstad", "Jaina"], make: targets,
     },
@@ -258,6 +266,38 @@ fn hook(hero: &str, level: usize) -> Made {
     let deeds = std::iter::once(behave(6, habit(0.0))).chain(two.then(|| behave(7, habit(0.7)))).collect();
     let plan = simple(deeds, task("Уворачивайтесь", vec![Goal::Dodge { player: 0, count: 8 }], 0));
     Made { scenario: Scenario { plan, hits: of(level, [5, 5, 5, 4]), ..on_the_arena(&all) }, model: format!("strafe 0; leash {} {} 14; dodge 100 2", MIDDLE[0] - 6.0, MIDDLE[1]) }
+}
+/// Out of the pupil's sight, which is 12 cells (`StormBasicHeroicUnit`, Sight), and as far as the hook goes: 12 cells and the edge of whom it meets.
+fn foghook(hero: &str, level: usize) -> Made {
+    const FAR: [f32; 2] = [12.1, 12.7];
+    let two = level >= 2;
+    let mut all = vec![(1, hero, [-6.0, 0.0], HERO_LEVEL), (6, "Stitches", [7.0, 0.0], HERO_LEVEL)];
+    if two {
+        all.push((7, "Stitches", [-14.0, 11.0], HERO_LEVEL));
+    }
+    // on the leash he goes around when he comes to the edge: with a wall behind him he would never get far enough away to throw again
+    let hides = Habit { moves: Moves::Keep { of: 1, near: 15.0, far: 17.0 }, leash: Some(ALL_OF_IT), ..Habit::default() };
+    // the first throw comes half of its time after he has come out, the second would come when he has gone again
+    let throws = Combo { least: FAR[0] - 0.6, ..combo(1, 2.0, of(level, [45.0, 75.0, 85.0, 100.0]), 13.0, &["Ability1"]) };
+    let comes = Habit { moves: Moves::Keep { of: 1, near: FAR[0], far: FAR[1] }, leash: Some(ALL_OF_IT), combos: vec![throws], ..Habit::default() };
+    let mut plan = simple(vec![], task("Уворачивайтесь", vec![Goal::Dodge { player: 0, count: 8 }], 0));
+    let start = plan.nodes[0].id;
+    // never at the same beat: three waits after one another, others for the second one
+    let waits = [[1.0, 2.6, 1.7], [2.2, 1.2, 3.0]];
+    for (player, waits) in [6, 7].into_iter().zip(waits).take(all.len() - 1) {
+        let (mut last, mut first) = (start, None);
+        for wait in waits {
+            let hid = plan.then(last, 0, behave(player, hides.clone()));
+            first = first.or(Some(hid));
+            let waited = plan.then(hid, 0, Act::Wait { when: When::Time { seconds: wait * of(level, [1.3, 1.0, 1.3, 0.9]) } });
+            let out = plan.then(waited, 0, behave(player, comes.clone()));
+            // long enough to come, to throw and to see whom it has met
+            last = plan.then(out, 0, Act::Wait { when: When::Time { seconds: 2.4 } });
+        }
+        first.into_iter().for_each(|first| plan.link(last, 0, first));
+    }
+    super::plan_view::lay_out(&mut plan);
+    Made { scenario: Scenario { plan, fog: true, hits: of(level, [8, 7, 6, 5]), ..on_the_arena(&all) }, model: format!("strafe 0; leash {} {} 10; dodge 100 2", MIDDLE[0] - 4.0, MIDDLE[1]) }
 }
 fn alarak(hero: &str, level: usize) -> Made {
     // his telekinesis has no time to it (AlarakTelekinesis: no CastIntroTime), so nobody steps out of it: what keeps one from it is the distance
@@ -332,13 +372,17 @@ fn path(hero: &str, level: usize) -> Made {
     }
     plan.then(ring, 1, Act::Win);
     super::plan_view::lay_out(&mut plan);
-    Made { scenario: Scenario { plan, hits: of(level, [4, 4, 4, 4]), ..on_the_arena(&[(1, hero, [0.0, -6.0], HERO_LEVEL), (6, "Hanzo", [0.0, 13.0], HERO_LEVEL)]) }, model: "zone".into() }
+    // as in the rain below: the hits are counted, not the life
+    ever_healed(&mut plan, Act::Do { does: Does::Vitals { player: 1, life: 100.0, energy: 100.0 } }, 10.0);
+    Made { scenario: Scenario { plan, hits: of(level, [4, 4, 5, 10]), ..on_the_arena(&[(1, hero, [0.0, -6.0], HERO_LEVEL), (6, "Hanzo", [0.0, 13.0], HERO_LEVEL)]) }, model: "zone dodge".into() }
 }
 fn rain(hero: &str, level: usize) -> Made {
     let casts = |player: u8, every: f32, far: f32, steps: &[&str]| behave(player, Habit { moves: Moves::Keep { of: 1, near: 8.0, far: 10.5 }, leash: Some(ALL_OF_IT), combos: vec![combo(1, every * of(level, [1.6, 1.25, 1.0, 0.8]), of(level, [30.0, 55.0, 75.0, 95.0]), far, steps)], ..Habit::default() });
     let long = of(level, [30, 35, 40, 45]);
-    let plan = simple(vec![casts(6, 4.5, 11.5, &["Ability1"]), casts(7, 5.5, 12.0, &["Ability3"]), casts(8, 5.0, 12.0, &["Ability1"])], task("Продержитесь", vec![Goal::Survive], long));
-    Made { scenario: Scenario { plan, hits: of(level, [6, 6, 7, 7]), ..on_the_arena(&[(1, hero, [0.0, 0.0], HERO_LEVEL), (6, "Jaina", [10.0, 6.0], 5), (7, "KelThuzad", [-10.0, 6.0], 5), (8, "Hanzo", [0.0, -11.0], 5)]) }, model: format!("strafe 0; leash {} {} 9; dodge 100 1", MIDDLE[0], MIDDLE[1]) }
+    let mut plan = simple(vec![casts(6, 4.5, 11.5, &["Ability1"]), casts(7, 5.5, 12.0, &["Ability3"]), casts(8, 5.0, 12.0, &["Ability1"])], task("Продержитесь", vec![Goal::Survive], long));
+    // the hits are counted, not the life: one who is as frail as Jaina is not to fall before they are used up
+    ever_healed(&mut plan, Act::Do { does: Does::Vitals { player: 1, life: 100.0, energy: 100.0 } }, 10.0);
+    Made { scenario: Scenario { plan, hits: of(level, [6, 7, 9, 11]), ..on_the_arena(&[(1, hero, [0.0, 0.0], HERO_LEVEL), (6, "Jaina", [10.0, 6.0], 5), (7, "KelThuzad", [-10.0, 6.0], 5), (8, "Hanzo", [0.0, -11.0], 5)]) }, model: format!("strafe 0; leash {} {} 9; dodge 100 1", MIDDLE[0], MIDDLE[1]) }
 }
 
 // ---- the solo lane
@@ -360,10 +404,10 @@ fn lane(hero: &str, level: usize) -> Made {
     plan.then(ring, 0, Act::Do { does: Does::Refresh { player: 1 } });
     // the pupil's own wave meets the other one, as on a real lane; it is the smaller of the two
     for (name, count, far) in [("FootmanMinion", of(level, [3, 3, 4, 4]), -20.0), ("RangedMinion", 1, -23.0)] {
-        plan.then(ring, 0, Act::Do { does: Does::Units { kind: kind(name), player: 11, count, at: at(far, 0.0), attack: Some(at(24.0, 0.0)) } });
+        plan.then(ring, 0, Act::Do { does: Does::Units { kind: kind(name), player: 11, count, at: at(far, 0.0), attack: Some(at(24.0, 0.0)), spread: 0.0 } });
     }
-    let comes = plan.then(ring, 0, Act::Do { does: Does::Units { kind: kind("FootmanMinion"), player: 12, count: many, at: at(20.0, 0.0), attack: Some(at(-24.0, 0.0)) } });
-    let shoots = plan.then(ring, 0, Act::Do { does: Does::Units { kind: kind("RangedMinion"), player: 12, count: 2, at: at(24.0, 0.0), attack: Some(at(-24.0, 0.0)) } });
+    let comes = plan.then(ring, 0, Act::Do { does: Does::Units { kind: kind("FootmanMinion"), player: 12, count: many, at: at(20.0, 0.0), attack: Some(at(-24.0, 0.0)), spread: 0.0 } });
+    let shoots = plan.then(ring, 0, Act::Do { does: Does::Units { kind: kind("RangedMinion"), player: 12, count: 2, at: at(24.0, 0.0), attack: Some(at(-24.0, 0.0)), spread: 0.0 } });
     let gone = plan.then(comes, 0, task("Уничтожьте волну", vec![Goal::Destroy { kind: kind("FootmanMinion"), players: vec![12] }, Goal::Destroy { kind: kind("RangedMinion"), players: vec![12] }], of(level, [60, 55, 55, 55])));
     drop(shoots);
     plan.link(gone, 0, ring);
@@ -385,24 +429,25 @@ fn gank(hero: &str, level: usize) -> Made {
     let mut plan = Plan::default();
     let start = plan.add([0.0, 0.0], Act::Start);
     let ring = plan.then(start, 0, Act::Repeat { times: of(level, [3, 4, 5, 6]) });
-    let new = plan.then(ring, 0, Act::Do { does: Does::Bring { player: 1, to: at(0.0, 0.0) } });
+    let new = plan.then(ring, 0, Act::Do { does: Does::Bring { player: 1, to: at(0.0, 0.0), spread: 0.0 } });
     let chance = plan.then(new, 0, Act::Chance);
-    let all = [([9.0, 9.0], [9.0, -9.0], [-24.0, 0.0]), ([-9.0, 9.0], [-9.0, -9.0], [24.0, 0.0]), ([-10.0, 8.0], [10.0, 8.0], [0.0, -16.0]), ([-10.0, -8.0], [10.0, -8.0], [0.0, 16.0])];
+    // so near that their stun and their bolt reach him at the start: from farther away nobody as fast as he is ever comes to throw
+    let all = [([7.0, 6.0], [7.0, -6.0], [-24.0, 0.0]), ([-7.0, 6.0], [-7.0, -6.0], [24.0, 0.0]), ([-6.0, 7.0], [6.0, 7.0], [0.0, -16.0]), ([-6.0, -7.0], [6.0, -7.0], [0.0, 16.0])];
     for ([ax, ay], [bx, by], [zx, zy]) in all {
-        let one = plan.then(chance, 0, Act::Do { does: Does::Bring { player: 6, to: at(ax, ay) } });
-        let two = plan.then(one, 0, Act::Do { does: Does::Bring { player: 7, to: at(bx, by) } });
+        let one = plan.then(chance, 0, Act::Do { does: Does::Bring { player: 6, to: at(ax, ay), spread: 0.0 } });
+        let two = plan.then(one, 0, Act::Do { does: Does::Bring { player: 7, to: at(bx, by), spread: 0.0 } });
         let chase = |player: u8, steps: &[&str], every: f32, range: f32| behave(player, Habit { moves: Moves::Chase { of: 1 }, attack: Some(1), combos: vec![combo(1, every, of(level, [25.0, 50.0, 75.0, 95.0]), range, steps)], ..Habit::default() });
-        let hunt = plan.then(two, 0, chase(6, &["Ability1"], of(level, [6.0, 5.0, 4.0, 3.0]), 8.0));
-        let hunt = plan.then(hunt, 0, chase(7, &["Ability1"], of(level, [6.0, 5.0, 4.0, 3.0]), 8.0));
+        let hunt = plan.then(two, 0, chase(6, &["Ability1"], of(level, [7.0, 6.0, 5.5, 5.0]), 11.0));
+        let hunt = plan.then(hunt, 0, chase(7, &["Ability1"], of(level, [7.0, 6.0, 5.5, 5.0]), 11.0));
         let far = f32::hypot(zx, zy);
         let [x, y] = at(zx, zy);
-        // one walks some 4.4 cells a second
-        let out = plan.then(hunt, 0, task("Доберитесь до зоны", vec![Goal::Reach { zone: [x, y, 3.0] }], (far / of(level, [2.6, 3.0, 3.3, 3.5])).ceil() as u32));
+        // one walks some 4.4 cells a second, and the two stun and slow him on the way
+        let out = plan.then(hunt, 0, task("Доберитесь до зоны", vec![Goal::Reach { zone: [x, y, 3.0] }], (far / of(level, [2.2, 2.3, 2.4, 2.5])).ceil() as u32));
         plan.link(out, 0, ring);
     }
     plan.then(ring, 1, Act::Win);
     super::plan_view::lay_out(&mut plan);
-    Made { scenario: Scenario { plan, ..on_the_arena(&[(1, hero, [0.0, 0.0], HERO_LEVEL), (6, "Muradin", [9.0, 9.0], HERO_LEVEL), (7, "Jaina", [9.0, -9.0], HERO_LEVEL)]) }, model: "zone".into() }
+    Made { scenario: Scenario { plan, ..on_the_arena(&[(1, hero, [0.0, 0.0], HERO_LEVEL), (6, "Muradin", [9.0, 9.0], HERO_LEVEL), (7, "Jaina", [9.0, -9.0], HERO_LEVEL)]) }, model: "zone dodge".into() }
 }
 
 // ---- the tank
@@ -423,9 +468,12 @@ fn engage(hero: &str, level: usize) -> Made {
 fn point(hero: &str, level: usize) -> Made {
     let zone = [MIDDLE[0], MIDDLE[1], of(level, [5.5, 5.0, 4.5, 4.0])];
     let shoots = Habit { moves: Moves::Keep { of: 1, near: 5.0, far: 6.5 }, attack: Some(1), ..Habit::default() };
+    let waits = Habit { attack: None, ..shoots.clone() };
     let casts = Habit { moves: Moves::Keep { of: 1, near: 7.0, far: 9.0 }, combos: vec![combo(1, of(level, [7.0, 6.0, 5.0, 4.0]), of(level, [30.0, 55.0, 75.0, 90.0]), 11.0, &["Ability1"])], ..Habit::default() };
     let long = of(level, [18.0, 22.0, 25.0, 28.0]);
-    let plan = simple(vec![behave(6, shoots), behave(7, casts)], task("Стойте в круге", vec![Goal::Hold { zone, seconds: long }], long as u32 + of(level, [16, 14, 12, 10])));
+    let mut plan = simple(vec![behave(7, casts)], task("Стойте в круге", vec![Goal::Hold { zone, seconds: long }], long as u32 + of(level, [16, 14, 12, 10])));
+    // without a rest his shots alone kill a tank before the time is over, at any level of his
+    runs_and_rests(&mut plan, 6, shoots, waits, of(level, [[1.5, 3.5], [1.5, 3.0], [1.5, 3.0], [1.5, 2.5]]));
     Made { scenario: Scenario { plan, hits: of(level, [5, 5, 4, 4]), ..on_the_arena(&[(1, hero, [-12.0, 0.0], HERO_LEVEL), (6, "Raynor", [8.0, 5.0], of(level, [5, 7, 8, 9])), (7, "Jaina", [9.0, -5.0], of(level, [5, 7, 8, 9]))]) }, model: format!("wander {} {} 2.5; leash {} {} {}; dodge 100 1", zone[0], zone[1], zone[0], zone[1], zone[2] - 0.8) }
 }
 
@@ -443,10 +491,10 @@ fn finish(hero: &str, level: usize) -> Made {
     let mut plan = Plan::default();
     let start = plan.add([0.0, 0.0], Act::Start);
     let ring = plan.then(start, 0, Act::Repeat { times: of(level, [3, 4, 4, 5]) });
-    let me = plan.then(ring, 0, Act::Do { does: Does::Bring { player: 1, to: at(-12.0, 0.0) } });
+    let me = plan.then(ring, 0, Act::Do { does: Does::Bring { player: 1, to: at(-12.0, 0.0), spread: 0.0 } });
     let chance = plan.then(me, 0, Act::Chance);
     for (from, turn) in [([-7.5, 2.0], [8.0, 12.0]), ([-7.5, -2.0], [8.0, -12.0]), ([-7.0, 0.0], [6.0, 0.0])] {
-        let comes = plan.then(chance, 0, Act::Do { does: Does::Bring { player: 6, to: at(from[0], from[1]) } });
+        let comes = plan.then(chance, 0, Act::Do { does: Does::Bring { player: 6, to: at(from[0], from[1]), spread: 0.0 } });
         let hurt = plan.then(comes, 0, Act::Do { does: Does::Vitals { player: 6, life: of(level, [14.0, 16.0, 17.0, 20.0]), energy: 100.0 } });
         let away = Habit { moves: Moves::Route { points: vec![at(turn[0], turn[1]), at(27.0, 0.0)], turn: Turn::Once }, dodge: of(level, [0.0, 0.0, 30.0, 50.0]), react: 350.0, ..Habit::default() };
         let runs = plan.then(hurt, 0, behave(6, away));
@@ -457,19 +505,31 @@ fn finish(hero: &str, level: usize) -> Made {
     super::plan_view::lay_out(&mut plan);
     Made { scenario: Scenario { plan, ..on_the_arena(&[(1, hero, [-12.0, 0.0], HERO_LEVEL), (6, "Raynor", [-5.0, 0.0], HERO_LEVEL)]) }, model: format!("chase 6; attack 6; cast 6 2 100 9 {}; fresh 0", throws(hero).join(" ")) }
 }
+/// He is as fast as the pupil: without a rest now and then nobody would ever get away. So many seconds of the one, then of the other, again and again.
+fn runs_and_rests(plan: &mut Plan, player: u8, runs: Habit, rests: Habit, seconds: [f32; 2]) {
+    let start = plan.nodes[0].id;
+    let runs = plan.then(start, 0, behave(player, runs));
+    let tired = plan.then(runs, 0, Act::Wait { when: When::Time { seconds: seconds[0] } });
+    let stands = plan.then(tired, 0, behave(player, rests));
+    let again = plan.then(stands, 0, Act::Wait { when: When::Time { seconds: seconds[1] } });
+    plan.link(again, 0, runs);
+    super::plan_view::lay_out(plan);
+}
 fn kite(hero: &str, level: usize) -> Made {
     let chases = Habit { moves: Moves::Chase { of: 1 }, attack: Some(1), combos: vec![combo(1, of(level, [9.0, 8.0, 7.0, 6.0]), of(level, [35.0, 60.0, 80.0, 95.0]), 9.0, &["Ability1"])], ..Habit::default() };
     let rests = Habit { moves: Moves::Stand, attack: Some(1), ..Habit::default() };
     let mut plan = simple(vec![], task("Убейте Мясника", vec![Goal::Kill { player: 6 }], of(level, [75, 75, 70, 70])));
-    // he is as fast as the pupil: without a rest now and then nobody would ever get away
-    let start = plan.nodes[0].id;
-    let runs = plan.then(start, 0, behave(6, chases));
-    let tired = plan.then(runs, 0, Act::Wait { when: When::Time { seconds: of(level, [2.0, 2.4, 2.6, 2.8]) } });
-    let stands = plan.then(tired, 0, behave(6, rests));
-    let again = plan.then(stands, 0, Act::Wait { when: When::Time { seconds: of(level, [2.6, 2.4, 2.2, 2.2]) } });
-    plan.link(again, 0, runs);
-    super::plan_view::lay_out(&mut plan);
-    Made { scenario: Scenario { plan, medals: [25.0, 40.0], ..on_the_arena(&[(1, hero, [-10.0, 0.0], HERO_LEVEL), (6, "Butcher", [6.0, 0.0], of(level, [10, 10, 10, 9]))]) }, model: format!("flee 6; leash {} {} 18; attack 6; cast 6 3 100 9 {}; fresh 0", MIDDLE[0], MIDDLE[1], throws(hero).join(" ")) }
+    runs_and_rests(&mut plan, 6, chases, rests, of(level, [[2.0, 2.6], [2.4, 2.4], [2.6, 2.2], [2.8, 2.2]]));
+    Made { scenario: Scenario { plan, medals: [25.0, 40.0], ..on_the_arena(&[(1, hero, [-10.0, 0.0], HERO_LEVEL), (6, "Butcher", [6.0, 0.0], of(level, [10, 10, 10, 9]))]) }, model: format!("flee 6 6; leash {} {} 18; attack 6; cast 6 3 100 9 {}; fresh 0", MIDDLE[0], MIDDLE[1], throws(hero).join(" ")) }
+}
+/// He only walks after the pupil and strikes; from the second level on he also uses his leap to an enemy (VarianCharge, E: 5 cells, 12 seconds).
+fn stutter(hero: &str, level: usize) -> Made {
+    let leaps = (level >= 2).then(|| combo(1, of(level, [0.0, 0.0, 16.0, 12.0]), 100.0, 5.0, &["Ability3@unit"]));
+    let chases = Habit { moves: Moves::Chase { of: 1 }, attack: Some(1), combos: leaps.into_iter().collect(), ..Habit::default() };
+    let rests = Habit { moves: Moves::Stand, attack: Some(1), ..Habit::default() };
+    let mut plan = simple(vec![], task("Убейте Вариана", vec![Goal::Kill { player: 6 }], 60));
+    runs_and_rests(&mut plan, 6, chases, rests, of(level, [[3.0, 1.8], [3.0, 1.5], [3.0, 1.4], [3.0, 1.4]]));
+    Made { scenario: Scenario { plan, lost: of(level, [45, 35, 28, 22]), medals: [25.0, 40.0], ..on_the_arena(&[(1, hero, [-6.0, 0.0], HERO_LEVEL), (6, "Varian", [6.0, 0.0], of(level, [12, 13, 14, 14]))]) }, model: format!("flee 6 6.5; leash {} {} 18; attack 6; fresh 0", MIDDLE[0], MIDDLE[1]) }
 }
 fn targets(hero: &str, level: usize) -> Made {
     let mut plan = Plan::default();
@@ -479,7 +539,7 @@ fn targets(hero: &str, level: usize) -> Made {
     let chance = plan.then(ring, 0, Act::Chance);
     let kind = "FootmanMinion".to_owned();
     for [x, y] in [[12.0, 8.0], [-12.0, 8.0], [12.0, -8.0], [-12.0, -8.0], [0.0, 10.0], [0.0, -10.0]] {
-        let comes = plan.then(chance, 0, Act::Do { does: Does::Units { kind: kind.clone(), player: 12, count: of(level, [1, 2, 2, 2]), at: at(x, y), attack: None } });
+        let comes = plan.then(chance, 0, Act::Do { does: Does::Units { kind: kind.clone(), player: 12, count: of(level, [1, 2, 2, 2]), at: at(x, y), attack: None, spread: 0.0 } });
         let gone = plan.then(comes, 0, task("Убейте цель", vec![Goal::Destroy { kind: kind.clone(), players: vec![12] }], of(level, [16, 20, 19, 18])));
         plan.link(gone, 0, ring);
     }
@@ -492,7 +552,7 @@ fn underfire(hero: &str, level: usize) -> Made {
     let casts = Habit { moves: Moves::Keep { of: 1, near: 8.0, far: 10.0 }, leash: Some(ALL_OF_IT), combos: vec![combo(1, of(level, [6.0, 5.0, 4.2, 3.4]), of(level, [35.0, 60.0, 80.0, 95.0]), 12.0, &["Ability3", "Ability2"])], ..Habit::default() };
     let mut plan = simple(vec![behave(6, target), behave(7, casts)], task("Попадайте по цели", vec![Goal::Land { player: 6, count: of(level, [5, 6, 7, 8]) }], of(level, [80, 80, 85, 95])));
     ever_healed(&mut plan, Act::Do { does: Does::Vitals { player: 6, life: 100.0, energy: 100.0 } }, 4.0);
-    Made { scenario: Scenario { plan, hits: of(level, [10, 12, 12, 12]), medals: [30.0, 50.0], ..on_the_arena(&[(1, hero, [-7.0, 0.0], HERO_LEVEL), (6, "Raynor", [4.0, -5.0], 20), (7, "KelThuzad", [4.0, 7.0], HERO_LEVEL)]) }, model: format!("keep 6 5 8; dodge 100 1; cast 6 1.5 100 10 {}; fresh 0", throws(hero).join(" ")) }
+    Made { scenario: Scenario { plan, hits: of(level, [12, 12, 14, 14]), medals: [30.0, 50.0], ..on_the_arena(&[(1, hero, [-7.0, 0.0], HERO_LEVEL), (6, "Raynor", [4.0, -5.0], 20), (7, "KelThuzad", [4.0, 7.0], HERO_LEVEL)]) }, model: format!("keep 6 5 8; dodge 100 1; cast 6 1.5 100 10 {}; fresh 0", throws(hero).join(" ")) }
 }
 
 // ---- the healer

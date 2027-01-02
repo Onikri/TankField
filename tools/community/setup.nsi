@@ -18,7 +18,7 @@ OutFile "${DIST}\TankField-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Tank Field"
 RequestExecutionLevel user
 SetCompressor /FINAL zlib
-BrandingText "Tank Field by Onikri   /   Alpha 7.2"
+BrandingText "Tank Field by Onikri   /   Alpha 8"
 VIProductVersion "0.1.7.2"
 VIAddVersionKey /LANG=1049 "ProductName" "Tank Field"
 VIAddVersionKey /LANG=1049 "FileDescription" "Установщик Tank Field"
@@ -51,8 +51,8 @@ Var SettingsDir
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_HEADER_TEXT "Tank Field by Onikri"
 !define MUI_PAGE_HEADER_SUBTEXT "Common Public Attribution License 1.0"
-!define MUI_LICENSEPAGE_TEXT_TOP "Исходный код Alpha 7.2 доступен по лицензии CPAL-1.0"
-!define MUI_LICENSEPAGE_TEXT_BOTTOM "https://github.com/Onikri/TankField/tree/v0.1.0-alpha.7.2"
+!define MUI_LICENSEPAGE_TEXT_TOP "Исходный код Alpha 8 доступен по лицензии CPAL-1.0"
+!define MUI_LICENSEPAGE_TEXT_BOTTOM "https://github.com/Onikri/TankField/tree/v0.1.0-alpha.8"
 !define MUI_LICENSEPAGE_BUTTON "Далее >"
 !insertmacro MUI_PAGE_LICENSE "CPAL-1.0.txt"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE DirectoryPage
@@ -147,7 +147,7 @@ Section "Клиент Tank Field" Core
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors failed
   WriteRegStr HKCU "${APPKEY}" "DisplayName" "${APPNAME}"
-  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.1.0-alpha.7.2"
+  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.1.0-alpha.8"
   WriteRegStr HKCU "${APPKEY}" "Publisher" "Onikri"
   WriteRegStr HKCU "${APPKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${APPKEY}" "DisplayIcon" "$INSTDIR\TankField.exe"

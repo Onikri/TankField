@@ -1,5 +1,6 @@
 //! The page "Анализ": what a match tells about its play (native/replay-analytics). A list of the replays, each gone through once on demand
 //! (run.rs), and the report of one of them (report.rs, charts.rs): first the short answer, the rest behind tabs.
+mod camps;
 mod charts;
 pub mod outside;
 mod presses;

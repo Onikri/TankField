@@ -167,7 +167,7 @@ pub unsafe fn before() {
     let all: &mut Vec<(u32, Step)> = &mut *std::ptr::addr_of_mut!(LATER);
     while let Some(k) = all.iter().position(|s| s.0 <= super::LOOP) {
         let (_, step) = all.remove(k);
-        if let Err(e) = go_on(step) { live::say(live::Event::Refused { text: e }) }
+        if let Err(e) = given_back(|| go_on(step)) { live::say(live::Event::Refused { text: e }) }
     }
     let marked = (*std::ptr::addr_of!(MARKS)).clone();
     given_back(|| hands::captain::told());
@@ -223,7 +223,9 @@ pub(crate) unsafe fn whole_cooldown(tag: u32, link: &str) -> f32 { there(tag).ma
 /// every new unit (0x992580, 0x997a40): so a tag that stands at its own place is in the list. PLAY_PROVE=1 looks there as well.
 pub(super) unsafe fn there(tag: u32) -> Result<u64, String> {
     let at = img(0x34f02c8) + 8 * (tag >> 26) as u64;
+    // a block that is not there stands in the table as a coded nothing, and the unit would be an offset into it
     let u = if r64(at) == 0 { 0 } else { unit((tag >> 22) as u16) };
+    let u = if u < 16 * 0x2f0 { 0 } else { u };
     let found = if u != 0 && r32(u + 0x10) == tag { Ok(u) } else { Err(format!("there is no unit {tag}")) };
     static PROVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if *PROVE.get_or_init(|| std::env::var_os("PLAY_PROVE").is_some()) { assert!(found == walked(tag), "unit {tag:x}: {found:x?}, in the list {:x?}", walked(tag)) }
@@ -402,7 +404,7 @@ unsafe fn foe_of(u: u64, tag: u32) -> Option<u32> {
     let real = |x: u32| x as i32 as f32 / 4096.0;
     let (at, own) = (place_of(tag), real(native(UNIT_PROPERTY_IS, &[cell, RADIUS, 1])));
     let reach = (1..=native(WEAPONS, &[cell]) as u64).map(|k| real(native(WEAPON_RANGE, &[cell, k]))).fold(0.0, f32::max);
-    let attack = native(ABILITY, &[text("attack"), 0]) as u64;
+    let attack = passing(native(ABILITY, &[text("attack"), 0]) as u64);
     FOES.iter().find_map(|(sorts, far)| {
         let around = passing(native(REGION_CIRCLE, &[passing(point(at)), fixed(far.max(reach) + own)]) as u64);
         let mut all: Vec<(f32, u32)> = Vec::new();
@@ -695,14 +697,14 @@ pub unsafe fn whole(ability: &str, index: u8) -> Result<(String, u8), String> {
 /// An order without a target as the engine holds it, 0x50 bytes; it lies in the script's table (`quietly`).
 pub unsafe fn plain_order(ability: &str, index: u8) -> Result<u64, String> {
     let (ability, index) = whole(ability, index)?;
-    let command = native(ABILITY, &[text(&ability), index as u64]) as u64;
+    let command = passing(native(ABILITY, &[text(&ability), index as u64]) as u64);
     if command == 0 { return Err(format!("there is no ability {ability}")) }
-    match thing(native(ORDER, &[command]) as u64) { 0 => Err(format!("the game makes no order of {ability}")), order => Ok(order + 0x10) }
+    match thing(passing(native(ORDER, &[command]) as u64)) { 0 => Err(format!("the game makes no order of {ability}")), order => Ok(order + 0x10) }
 }
 pub unsafe fn is_drawn(ability: &str) -> bool { field(ABILITIES, ability, "VectorRange").split(',').any(|x| x.trim().parse::<f32>().is_ok_and(|x| x != 0.0)) }
 pub fn result(code: u32) -> String { RESULTS.get(code as usize + 1).map_or(format!("result {code}"), |s| s.to_string()) }
 unsafe fn hero_name(player: u8) -> Result<String, String> {
-    let kind = string(native(UNIT_TYPE, &[&(hero_of(player)? as u64) as *const u64 as u64]));
+    let kind = string(passing(native(UNIT_TYPE, &[&(hero_of(player)? as u64) as *const u64 as u64]) as u64) as u32);
     names(HEROES).into_iter().find(|h| field(HEROES, h, "Unit") == kind).ok_or_else(|| format!("no hero has the unit {kind}"))
 }
 /// Its talents are still on their way (`Hero` with talents).
@@ -790,9 +792,12 @@ pub unsafe fn settled(c: Command) -> Command {
 unsafe fn vector(tag: u32, ability: &str, index: u8, from: [f32; 2], to: [f32; 2]) -> Option<Target> {
     let named = if ability.contains(',') { command(ability) } else { None };
     let (ability, index) = named.as_ref().map_or((ability, index), |(a, k)| (a.as_str(), *k));
-    let (what, Ok(u)) = (if ability.is_empty() { 0 } else { native(ABILITY, &[text(ability), index as u64]) as u64 }, there(tag)) else { return None };
+    let (what, Ok(u)) = (if ability.is_empty() { 0 } else { passing(native(ABILITY, &[text(ability), index as u64]) as u64) }, there(tag)) else { return None };
     if what == 0 { return None }
-    let order = thing(native(ORDER_POINT, &[what, point(from)]) as u64) + 0x10;
+    // the game makes no order there: it is drawn nowhere either
+    let order = thing(passing(native(ORDER_POINT, &[what, point(from)]) as u64));
+    if order == 0 { return None }
+    let order = order + 0x10;
     let mut range = [0i32; 2];
     call(Place::Rva(0xa92d50), &[range.as_mut_ptr() as u64, order, u]);
     if range[0] > range[1] || range == [0, 0] { return None }
@@ -825,7 +830,7 @@ unsafe fn press(player: u8, slot: &str, at: &[u32]) -> Result<(u32, String, u8, 
     let tag = fighter(player).ok_or("no hero")?;
     let own = tag as u64;
     let c = &own as *const u64 as u64;
-    let kind = string(native(UNIT_TYPE, &[c]));
+    let kind = string(passing(native(UNIT_TYPE, &[c]) as u64) as u32);
     let list = "CardLayouts[0].LayoutButtons";
     let mut found: Option<(bool, String, String, u8, u64)> = None;
     for k in 0..native(COUNT, &[UNITS, text(&kind), text(list), ANY]) {
@@ -833,7 +838,7 @@ unsafe fn press(player: u8, slot: &str, at: &[u32]) -> Result<(u32, String, u8, 
         if of("Slot") != slot { continue }
         let named = of("AbilCmd");
         let Some((ability, index)) = command(&named) else { continue };
-        let what = native(ABILITY, &[text(&ability), index as u64]) as u64;
+        let what = passing(native(ABILITY, &[text(&ability), index as u64]) as u64);
         let is = |state: u64| native(COMMAND_STATE, &[c, what, state]) as u8 != 0;
         if what == 0 || is(HIDDEN) { continue }
         if found.is_none() || !found.as_ref().unwrap().0 && !is(DISABLED) { found = Some((!is(DISABLED), of("Face"), ability, index, what)) }
@@ -852,6 +857,7 @@ unsafe fn press(player: u8, slot: &str, at: &[u32]) -> Result<(u32, String, u8, 
             Target::Vector(a, b) | Target::VectorPlace([a @ .., _], [b @ .., _]) => { let order = native(ORDER_POINT, &[what, point(a)]); native(ORDER_VECTOR, &[order as u64, point(b)]); order as u64 }
             Target::Unit(t) => native(ORDER_UNIT, &[what, &(t as u64) as *const u64 as u64]) as u64,
         };
+        passing(order);
         #[repr(align(16))] struct Trial([u8; 0x80]);
         let mut trial = Trial([0; 0x80]);
         // a skill shot says yes to a unit too, only its message is refused then: the client sends the place next
@@ -939,7 +945,7 @@ unsafe fn order(units: &[u32], ability: &str, index: u8, target: Target, queued:
     let named = if ability.contains(',') { Some(command(ability).ok_or_else(|| format!("there is no command {ability}"))?) } else { None };
     let (ability, index) = named.as_ref().map_or((ability, index), |(a, k)| (a.as_str(), *k));
     // the right click has no ability; `move` only lends its target
-    let command = native(ABILITY, &[text(if ability.is_empty() { "move" } else { ability }), index as u64]) as u64;
+    let command = passing(native(ABILITY, &[text(if ability.is_empty() { "move" } else { ability }), index as u64]) as u64);
     if command == 0 { return Err(format!("there is no ability {ability}")) }
     let order = match target {
         Target::None => native(ORDER, &[command]),
@@ -947,6 +953,7 @@ unsafe fn order(units: &[u32], ability: &str, index: u8, target: Target, queued:
         Target::Vector(a, b) | Target::VectorPlace([a @ .., _], [b @ .., _]) => { let order = native(ORDER_POINT, &[command, point(a)]); native(ORDER_VECTOR, &[order as u64, point(b)]); order }
         Target::Unit(tag) => { there(tag)?; native(ORDER_UNIT, &[command, &(tag as u64) as *const u64 as u64]) }
     } as u64;
+    passing(order); // its message takes a copy
     // none on a unit that is out of play (look.rs, `in_play`)
     if thing(order) == 0 { return Err("the game makes no order on this target now".into()) }
     let mut by: BTreeMap<u8, Vec<u32>> = BTreeMap::new();
@@ -1043,14 +1050,16 @@ pub unsafe fn probe(line: &str) -> Vec<String> {
         }
     }).collect()
 }
-pub unsafe fn act(c: Command) -> Result<(), String> {
+/// The strings and points a command makes are given back with it: a training sends hundreds of commands a round, and after half an hour the table was full.
+pub unsafe fn act(c: Command) -> Result<(), String> { given_back(|| acts(c)) }
+unsafe fn acts(c: Command) -> Result<(), String> {
     ACTED = ACTED.wrapping_add(1);
     use Command::*;
     let cell = |tag: &u64| tag as *const u64 as u64;
     match c {
         Hero { player, hero, at, level, talents } => {
             if !(1..=10).contains(&player) { return Err(format!("a hero belongs to a player from 1 to 10, not to {player}")) }
-            let kind = native(FIELD, &[HEROES, text(&hero), text("Unit"), ANY]) as u64;
+            let kind = passing(native(FIELD, &[HEROES, text(&hero), text("Unit"), ANY]) as u64);
             if native(ENTRY, &[UNITS, kind]) as u8 == 0 { return Err(format!("the game's data has no hero {hero}")) } // the script would keep the old one
             spawn(player, hero, at, level, talents)?;
         }
@@ -1117,7 +1126,7 @@ pub unsafe fn act(c: Command) -> Result<(), String> {
             if then > now { script("libGame_gf_GrantXPToPlayer", &[(then - now) as u64, player as u64, 0])?; }
             else if then < now { // the script only knows how to go up: the hero is made again, with the talents this level has
                 let name = hero_name(player)?;
-                let place = native(UNIT_PLACE, &[cell(&hero)]) as u64;
+                let place = passing(native(UNIT_PLACE, &[cell(&hero)]) as u64);
                 let at = [native(POINT_X, &[place]) as i32 as f32 / 4096.0, native(POINT_Y, &[place]) as i32 as f32 / 4096.0];
                 let talents = tree(&name).into_iter().filter(|(t, tier, _)| native(HAS_TALENT, &[player as u64, text(t)]) as u8 != 0
                     && field(HEROES, &name, &format!("TalentTierArray[{}].Level", tier - 1)).parse::<u8>().is_ok_and(|l| l <= level)).map(|(_, tier, button)| format!("{tier}:{button}")).collect();
@@ -1162,6 +1171,7 @@ pub unsafe fn act(c: Command) -> Result<(), String> {
         Strike { unit, effect, by } => conditions::strike(unit, &effect, by)?,
         Cooldown { unit, link, left } => conditions::cooldown(unit, &link, left)?,
         Charge { unit, link, used, left } => conditions::charge(unit, &link, used, left)?,
+        Slot { player, slot, left, charges } => given_back(|| hands::drill::set_slot(player, &slot, left, charges))?,
         LifePercent { player, percent } => {
             if !(1..=10).contains(&player) || !(0.0..=100.0).contains(&percent) {
                 return Err("lifepercent expects player 1..10 and percent 0..100".into());
@@ -1247,10 +1257,10 @@ pub unsafe fn arena() -> Vec<Command> {
         let own = tag as u64;
         let c = &own as *const u64 as u64;
         if native(UNIT_ALIVE, &[c]) as u8 == 0 { continue }
-        let kind = string(native(UNIT_TYPE, &[c]));
+        let kind = string(passing(native(UNIT_TYPE, &[c]) as u64) as u32);
         let is = |flag: u64| native(TYPE_FLAG, &[text(&kind), flag]) as u8 != 0;
         let real = |property: u64| native(UNIT_PROPERTY_IS, &[c, property, 1]) as i32 as f32 / 4096.0;
-        let place = native(UNIT_PLACE, &[c]) as u64;
+        let place = passing(native(UNIT_PLACE, &[c]) as u64);
         let at = [POINT_X, POINT_Y].map(|f| native(f, &[place]) as i32 as f32 / 4096.0);
         let player = r8(u + 0x44);
         if let Some((player, _)) = heroes.iter().find(|h| h.1 == tag) {

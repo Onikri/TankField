@@ -2,11 +2,13 @@
 //! at once; whenever there is something to do, the translation itself runs. What the memory holds afterwards is the same: the
 //! same calls of the engine's allocator, the same contents of the list. One function here has work to do, and that is most of what
 //! the opening of a replay waits for: the unpacking of the archives' files. PLAY_PROVE=1 runs the translation every time and stops
-//! where it did something else; PLAY_AS_WRITTEN=1 leaves these out.
+//! where it did something else; PLAY_AS_WRITTEN=1 leaves these out. The last six have work to do as well: the sounds' ADPCM, a tenth of a
+//! fight's time together with the mixer, and the plain values a rewind point is written with, some hundred thousand of them.
 use super::*;
 
-const SOONER: [(u32, unsafe fn(&[u64]) -> u64); 5] =
-    [(0x1611e10, constants), (0x2546fe0, checksum), (0x18dad90, settled_entry), (0x18e6e80, all_settled_entry), (0x18fd0a0, unpacked)];
+const SOONER: [(u32, unsafe fn(&[u64]) -> u64); 11] =
+    [(0x1611e10, constants), (0x2546fe0, checksum), (0x18dad90, settled_entry), (0x18e6e80, all_settled_entry), (0x18fd0a0, unpacked),
+     (0x19ac500, one_voice), (0x19ac8a0, two_voices), (0x2d5820, written::<7, 1>), (0x2d5920, written::<8, 2>), (0x2d5a30, written::<9, 4>), (0x2d5b40, written::<10, 8>)];
 /// The translations.
 static mut WRITTEN: [Option<&'static Port>; SOONER.len()] = [None; SOONER.len()];
 static mut PROVE: bool = false;
@@ -248,6 +250,123 @@ unsafe fn unpacked(args: &[u64]) -> u64 {
     std::ptr::write_bytes(before.0[1] as *mut u8, 0xA5, written.len());
     if unpack(stream, start) != answer || seen() != after || out != written { stop("18fd0a0: unpacked something else") }
     answer
+}
+
+/// Both decoders of FMOD's IMA ADPCM go by the engine's own two tables: how far the place among the steps moves (0x2865330, by the nibble) and the
+/// steps themselves (0x2865370, 89 words). What a nibble does at a place is worked out once for all of them: the difference and the next place.
+static mut NIBBLES: [[(i32, u32); 16]; 89] = [[(0, 0); 16]; 89];
+unsafe fn nibbles() -> &'static [[(i32, u32); 16]; 89] {
+    if NIBBLES[0][7].0 == 0 {
+        for place in 0..89u64 {
+            let step = r16(img(0x2865370) + 2 * place) as i16 as i32;
+            for n in 0..16u64 {
+                let mut by = step >> 3;
+                if n & 1 != 0 { by += step >> 2 }
+                if n & 2 != 0 { by += step >> 1 }
+                if n & 4 != 0 { by += step }
+                if n & 8 != 0 { by = -by }
+                NIBBLES[place as usize][n as usize] = (by, (r32(img(0x2865330) + 4 * n) as i32 + place as i32).clamp(0, 88) as u32);
+            }
+        }
+    }
+    &*std::ptr::addr_of!(NIBBLES)
+}
+#[inline(always)] fn voiced(table: &[[(i32, u32); 16]; 89], value: &mut i32, place: &mut u32, nibble: u32) -> u16 {
+    let (by, next) = table[(*place).min(88) as usize][nibble as usize & 15];
+    (*value, *place) = ((*value + by).clamp(-0x8000, 0x7fff), next);
+    *value as u16
+}
+/// The answer for a place outside the table.
+const NOT_A_PLACE: u64 = 19;
+/// `19ac500(from, to, blocks, bytes of a block, samples of a block, words between two samples)`
+unsafe fn one_voice(args: &[u64]) -> u64 { voices(5, args, args[5] as i32 as i64 * 2, decoded_one) }
+/// `19ac8a0(from, to, blocks, bytes of a block, samples of a block)`: left and right, eight samples of each in turn
+unsafe fn two_voices(args: &[u64]) -> u64 { voices(6, args, 4, decoded_two) }
+unsafe fn voices(k: usize, args: &[u64], apart: i64, decoded: unsafe fn(&[u64]) -> u64) -> u64 {
+    if !PROVE { return decoded(args) }
+    let wide = if k == 6 { 2 } else { 1 };
+    let words: Vec<u64> = (0..args[2] as u32 as i64 * args[4] as u32 as i64).flat_map(|n| (0..wide).map(move |w| (args[1] as i64 + n * apart + 2 * w) as u64)).collect();
+    let answer = (WRITTEN[k].unwrap().run)(args);
+    let then: Vec<u16> = words.iter().map(|at| r16(*at) as u16).collect();
+    for at in &words { w16(*at, 0xA5A5) }
+    if decoded(args) != answer || answer == 0 && words.iter().zip(&then).any(|(at, was)| r16(*at) as u16 != *was) { stop(&format!("{:x}: another sound", SOONER[k].0)) }
+    answer
+}
+unsafe fn decoded_one(args: &[u64]) -> u64 {
+    let (mut from, mut to, step, samples, apart) = (args[0], args[1], args[3] as u32 as u64, (args[4] as u32).wrapping_sub(1), (args[5] as i32 as i64 * 2) as u64);
+    let table = nibbles();
+    for _ in 0..args[2] as u32 {
+        let head = r32(from);
+        let (mut value, mut place) = (head as u16 as i16 as i32, head >> 16 & 0xff);
+        if place >= 89 { return NOT_A_PLACE }
+        w16(to, head as u16);
+        to = to.wrapping_add(apart);
+        for n in 0..samples as u64 {
+            let two = *((from + 4 + n / 2) as *const u8) as u32;
+            w16(to, voiced(table, &mut value, &mut place, if n & 1 == 0 { two } else { two >> 4 }));
+            to = to.wrapping_add(apart);
+        }
+        from += step;
+    }
+    0
+}
+unsafe fn decoded_two(args: &[u64]) -> u64 {
+    let (mut from, mut to, step, samples) = (args[0], args[1], args[3] as u32 as u64, (args[4] as u32).wrapping_sub(1));
+    let table = nibbles();
+    for _ in 0..args[2] as u32 {
+        let heads = [r32(from), r32(from + 4)];
+        let [mut left, mut right] = heads.map(|h| (h as u16 as i16 as i32, h >> 16 & 0xff));
+        if left.1 >= 89 || right.1 >= 89 { return NOT_A_PLACE }
+        w16(to, heads[0] as u16);
+        w16(to + 2, heads[1] as u16);
+        to += 4;
+        let (mut at, mut more) = (from + 8, samples);
+        while more != 0 {
+            let (mut l, mut r) = (r32(at), r32(at + 4));
+            at += 8;
+            let now = more.min(8);
+            for _ in 0..now {
+                w16(to, voiced(table, &mut left.0, &mut left.1, l));
+                w16(to + 2, voiced(table, &mut right.0, &mut right.1, r));
+                to += 4;
+                l >>= 4;
+                r >>= 4;
+            }
+            more -= now;
+        }
+        from += step;
+    }
+    0
+}
+
+/// `2d5820`, `2d5920`, `2d5a30`, `2d5b40`: `(stream, values, number)` writes values of 1, 2, 4 and 8 bytes. A stream in memory says how much is left of
+/// the page (+0x20, 0x1f23240) and opens the next one (+0x30, 0xe08350); values that lie on the page that is open go there in one piece, as
+/// they do in the translation when it goes round once. All others go its way.
+unsafe fn written<const K: usize, const BYTES: u32>(args: &[u64]) -> u64 {
+    let (stream, from, number) = (args[0], args[1], args[2] as u32);
+    let (at, start, end, size) = (r32(stream + 0x2c), r32(stream + 0x10), r32(stream + 0x14), r32(stream + 0x18));
+    let bytes = number as u64 * BYTES as u64;
+    let methods = r64(stream);
+    if from == 0 || number == 0 || size == 0 || r64(methods + 0x20) != img(0x1f23240) || r64(methods + 0x30) != img(0xe08350)
+        || at < start || at as u64 + bytes > end as u64 || bytes > (size - at % size) as u64 { return (WRITTEN[K].unwrap().run)(args) }
+    let (to, bytes, then) = (r64(stream + 8) + (at - start) as u64, bytes as u32, at + bytes as u32);
+    let places = [0x1c, 0x20, 0x2c, 0x30].map(|n| stream + n);
+    let before = places.map(|p| r32(p));
+    let after = [before[0].min(at), before[1].max(then), then, before[3].max(then)];
+    if PROVE {
+        (WRITTEN[K].unwrap().run)(args);
+        if places.map(|p| r32(p)) != after || std::slice::from_raw_parts(to as *const u8, bytes as usize) != std::slice::from_raw_parts(from as *const u8, bytes as usize) { stop(&format!("{:x}: written otherwise", SOONER[K].0)) }
+        return 0;
+    }
+    for (p, v) in places.iter().zip(after) { w32(*p, v) }
+    match BYTES { // most are single values
+        1 if number == 1 => w8(to, r8(from) as u8),
+        2 if number == 1 => w16(to, r16(from) as u16),
+        4 if number == 1 => w32(to, r32(from)),
+        8 if number == 1 => w64(to, r64(from)),
+        _ => std::ptr::copy(from as *const u8, to as *mut u8, bytes as usize),
+    }
+    0
 }
 
 // SPDX-License-Identifier: CPAL-1.0

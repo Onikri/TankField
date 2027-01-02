@@ -13,7 +13,8 @@ pub enum Moves {
     /// Player 0 here and below: the nearest enemy.
     Keep { of: u8, near: f32, far: f32 },
     Chase { of: u8 },
-    Flee { of: u8 },
+    /// Only while he is nearer than so.
+    Flee { of: u8, #[serde(default = "far_enough", skip_serializing_if = "is_far_enough")] far: f32 },
     Strafe { of: u8 },
     /// Between two others: so far from the one toward the other, whose missiles hit him first.
     Guard { whom: u8, from: u8, far: f32 },
@@ -26,6 +27,17 @@ pub enum Turn {
     Loop,
     Back,
 }
+/// What `flee` of the engine means when it is told no distance.
+pub const FAR_ENOUGH: f32 = 14.0;
+fn far_enough() -> f32 {
+    FAR_ENOUGH
+}
+fn is_far_enough(x: &f32) -> bool {
+    *x == FAR_ENOUGH
+}
+fn is_nothing(x: &f32) -> bool {
+    *x == 0.0
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Combo {
     pub at: u8,
@@ -34,7 +46,38 @@ pub struct Combo {
     /// How well he aims ahead, in percent.
     pub aim: f32,
     pub range: f32,
+    /// Nor from nearer than so.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub least: f32,
     pub steps: Vec<String>,
+}
+impl Combo {
+    /// It has to do with what others do: a turn of theirs is waited for, or somebody of one's own is meant.
+    pub fn is_shared(&self) -> bool {
+        self.steps.iter().any(|step| step.starts_with("after") || step == "use" || step.rsplit_once('@').is_some_and(|(_, at)| at.parse::<u8>().is_ok()))
+    }
+}
+/// When a habit is another one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum Sees {
+    /// The hero of this player (0: he himself) has less life than so many percent.
+    Weak { of: u8, percent: f32 },
+    /// He (0: the nearest enemy) is nearer, or further.
+    Near { of: u8, far: f32 },
+    Far { of: u8, far: f32 },
+}
+/// What he does instead as long as it is so; of several the first one holds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Rule {
+    pub when: Sees,
+    pub moves: Moves,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack: Option<u8>,
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub apart: f32,
+    /// He goes on with his combos.
+    pub casts: bool,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -46,13 +89,27 @@ pub struct Habit {
     pub dodge: f32,
     pub react: f32,
     pub attack: Option<u8>,
+    /// Not while whom he shoots at is nearer than so, edge to edge.
+    #[serde(skip_serializing_if = "is_nothing")]
+    pub apart: f32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<Rule>,
     /// Cooldowns and mana as new before every combo.
     pub fresh: bool,
+    /// The first combo is done one time, so many seconds after this is told; until it is over he does nothing else.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub once: Option<f32>,
+    /// What the heroes are to take down when the combo is done stands here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub siege: Option<[f32; 2]>,
+    /// His own hands do it: it is only watched whether he presses in so many seconds when it is his turn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub judge: Option<f32>,
     pub combos: Vec<Combo>,
 }
 impl Default for Habit {
     fn default() -> Self {
-        Self { moves: Moves::Stand, leash: None, dodge: 0.0, react: 250.0, attack: None, fresh: true, combos: Vec::new() }
+        Self { moves: Moves::Stand, leash: None, dodge: 0.0, react: 250.0, attack: None, apart: 0.0, rules: Vec::new(), fresh: true, once: None, siege: None, judge: None, combos: Vec::new() }
     }
 }
 /// A combo that is there from the beginning, for whoever plays this hero (his name in the data).
@@ -64,7 +121,7 @@ pub struct Known {
 }
 impl Known {
     pub fn combo(&self, at: u8) -> Combo {
-        Combo { at, every: 6.0, aim: 70.0, range: self.range, steps: self.steps.iter().map(|step| (*step).to_owned()).collect() }
+        Combo { at, every: 6.0, aim: 70.0, range: self.range, least: 0.0, steps: self.steps.iter().map(|step| (*step).to_owned()).collect() }
     }
 }
 /// The heroes' own buttons as the data has them: Ability1 to 3 are Q, W and E. Every one of them is tried by `tools/trainings/combos.py`.
@@ -121,8 +178,9 @@ impl Habit {
     }
     pub fn is_real(&self) -> bool {
         let real = |all: &[f32]| all.iter().all(|x| x.is_finite());
-        let moves = match &self.moves {
-            Moves::Stand | Moves::Chase { .. } | Moves::Flee { .. } | Moves::Strafe { .. } => true,
+        let moves = |moves: &Moves| match moves {
+            Moves::Stand | Moves::Chase { .. } | Moves::Strafe { .. } => true,
+            Moves::Flee { far, .. } => real(&[*far]),
             Moves::Wander { zone } => real(zone),
             Moves::Box { at, size } => real(at) && real(size),
             Moves::Route { points, .. } => points.iter().all(|at| real(at)),
@@ -130,20 +188,21 @@ impl Habit {
             Moves::Guard { far, .. } => real(&[*far]),
         };
         let word = |step: &String| !step.is_empty() && step.chars().all(|c| c.is_ascii_alphanumeric() || "@>._".contains(c));
-        moves && self.leash.is_none_or(|leash| real(&leash)) && real(&[self.dodge, self.react]) && self.combos.iter().all(|combo| real(&[combo.every, combo.aim, combo.range]) && combo.steps.iter().all(word))
+        let rules = self.rules.iter().all(|rule| moves(&rule.moves) && real(&[rule.apart, match rule.when { Sees::Weak { percent, .. } => percent, Sees::Near { far, .. } | Sees::Far { far, .. } => far }]));
+        moves(&self.moves) && rules && self.leash.is_none_or(|leash| real(&leash)) && self.siege.is_none_or(|at| real(&at)) && real(&[self.dodge, self.react, self.apart, self.once.unwrap_or(0.0), self.judge.unwrap_or(0.0)]) && self.combos.iter().all(|combo| real(&[combo.every, combo.aim, combo.range, combo.least]) && combo.steps.iter().all(word))
     }
     /// A place on the ground it needs has not been shown yet.
     pub fn lacks_a_place(&self) -> bool {
-        match &self.moves {
+        std::iter::once(&self.moves).chain(self.rules.iter().map(|rule| &rule.moves)).any(|moves| match moves {
             Moves::Wander { zone } => zone[2] <= 0.0,
             Moves::Box { size, .. } => size[0] <= 0.0 || size[1] <= 0.0,
             Moves::Route { points, .. } => points.is_empty(),
             _ => false,
-        }
+        })
     }
     /// The line of `Command::Behave`.
     pub fn line(&self) -> String {
-        let mut parts = vec![match &self.moves {
+        let goes = |moves: &Moves| match moves {
             Moves::Stand => "stand".to_owned(),
             Moves::Wander { zone: [x, y, r] } => format!("wander {x} {y} {r}"),
             Moves::Box { at: [x, y], size: [w, h] } => format!("box {x} {y} {w} {h}"),
@@ -153,20 +212,57 @@ impl Habit {
             }
             Moves::Keep { of, near, far } => format!("keep {of} {near} {far}"),
             Moves::Chase { of } => format!("chase {of}"),
-            Moves::Flee { of } => format!("flee {of}"),
+            Moves::Flee { of, far } => format!("flee {of} {far}"),
             Moves::Strafe { of } => format!("strafe {of}"),
             Moves::Guard { whom, from, far } => format!("guard {whom} {from} {far}"),
-        }];
+        };
+        let shoots = |of: u8, apart: f32| if apart > 0.0 { format!("attack {of} {apart}") } else { format!("attack {of}") };
+        let mut parts = vec![goes(&self.moves)];
         parts.extend(self.leash.map(|[x, y, r]| format!("leash {x} {y} {r}")));
         if self.dodge > 0.0 {
             parts.push(format!("dodge {} {:.0}", self.dodge, self.react * 16.0 / 1000.0));
         }
-        parts.extend(self.attack.map(|of| format!("attack {of}")));
+        parts.extend(self.attack.map(|of| shoots(of, self.apart)));
+        parts.extend(self.rules.iter().map(|rule| {
+            let when = match rule.when { Sees::Weak { of, percent } => format!("weak {of} {percent}"), Sees::Near { of, far } => format!("near {of} {far}"), Sees::Far { of, far } => format!("far {of} {far}") };
+            let shot = rule.attack.map_or(String::new(), |of| format!(" & {}", shoots(of, rule.apart)));
+            format!("if {when} {} {}{shot}", if rule.casts { "cast" } else { "hold" }, goes(&rule.moves))
+        }));
         if !self.fresh {
             parts.push("fresh 0".to_owned());
         }
-        parts.extend(self.combos.iter().filter(|combo| !combo.steps.is_empty()).map(|combo| format!("cast {} {} {} {} {}", combo.at, combo.every, combo.aim, combo.range, combo.steps.join(" "))));
+        parts.extend(self.once.map(|after| format!("once {after}")));
+        parts.extend(self.siege.map(|[x, y]| format!("siege {x} {y}")));
+        parts.extend(self.judge.map(|window| format!("judge {window}")));
+        parts.extend(self.combos.iter().filter(|combo| !combo.steps.is_empty()).map(|combo| {
+            let far = if combo.least > 0.0 { format!("{}-{}", combo.least, combo.range) } else { combo.range.to_string() };
+            format!("cast {} {} {} {far} {}", combo.at, combo.every, combo.aim, combo.steps.join(" "))
+        }));
         parts.join("; ")
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_line_is_written() {
+        let habit = Habit {
+            moves: Moves::Keep { of: 1, near: 6.0, far: 9.0 }, attack: Some(1), apart: 2.5,
+            rules: vec![
+                Rule { when: Sees::Weak { of: 0, percent: 30.0 }, moves: Moves::Flee { of: 1, far: 12.0 }, attack: None, apart: 0.0, casts: false },
+                Rule { when: Sees::Near { of: 1, far: 5.0 }, moves: Moves::Chase { of: 1 }, attack: Some(1), apart: 0.0, casts: true },
+            ], ..Habit::default()
+        };
+        assert_eq!(habit.line(), "keep 1 6 9; attack 1 2.5; if weak 0 30 hold flee 1 12; if near 1 5 cast chase 1 & attack 1");
+        assert!(habit.is_real() && !habit.lacks_a_place());
+        assert_eq!(serde_json::from_str::<Habit>(&serde_json::to_string(&habit).unwrap()).unwrap(), habit);
+    }
+    /// A file of before knows nothing of how far and how near.
+    #[test]
+    fn an_older_one() {
+        let old: Habit = serde_json::from_str(r#"{"moves":{"is":"flee","of":1},"attack":2}"#).unwrap();
+        assert_eq!((old.moves.clone(), old.apart, old.line().as_str()), (Moves::Flee { of: 1, far: FAR_ENOUGH }, 0.0, "flee 1 14; attack 2"));
+        assert!(!serde_json::to_string(&old).unwrap().contains("far"));
     }
 }
 

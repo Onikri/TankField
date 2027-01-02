@@ -2,6 +2,8 @@
 //! in its own file. The client calls the functions below; all that happens in the match is an order to the engine (play/live.rs).
 
 pub mod builder;
+pub mod chance;
+mod checks;
 pub mod choice;
 pub mod course;
 pub mod data;
@@ -12,7 +14,9 @@ pub mod enter;
 mod errors;
 mod facts;
 mod guards;
+mod guide;
 pub mod habit;
+mod hints;
 mod fields;
 mod library;
 mod missions;
@@ -22,11 +26,13 @@ pub mod trainings;
 mod repeats;
 mod runs;
 pub mod scenario;
+mod steps;
 mod story;
 mod talent;
 mod tape;
 mod tasks;
 mod timing;
+pub mod wombo;
 
 use crate::egui::{self, Pos2, Rect, Vec2};
 use crate::engine_view::Engine;
@@ -51,6 +57,8 @@ pub struct Lessons {
     delay: delay::Delay,
     tasks: tasks::Tasks,
     builder: builder::Builder,
+    /// The example of how a training is made.
+    coach: guide::Coach,
     duel: duel::Duel,
     drills: drills::Drills,
     timing: timing::Timing,
@@ -115,7 +123,7 @@ fn free(engine: &Engine, stream: PathBuf) -> PathBuf {
 impl Lessons {
     pub fn report(&self) -> serde_json::Value {
         serde_json::json!({ "recording": self.match_.recording, "old_picture": self.match_.old_picture, "stream": self.match_.stream.file_name().map(|name| name.to_string_lossy()), "course": self.course.report(), "told": self.told, "enter": self.enter.report(), "errors": self.errors.report(), "marks": self.marks.report(), "runs": self.runs.as_ref().map(runs::Runs::report),
-            "talent": self.other.report(), "repeats": self.repeats.report(), "delay": self.delay.report(), "tasks": self.tasks.report(), "builder": self.builder.report(), "duel": self.duel.report(), "drills": self.drills.report(), "timing": self.timing.report(), "choice": self.choice.report() })
+            "talent": self.other.report(), "repeats": self.repeats.report(), "delay": self.delay.report(), "tasks": self.tasks.report(), "builder": self.builder.report(), "coach": self.coach.step(), "duel": self.duel.report(), "drills": self.drills.report(), "timing": self.timing.report(), "choice": self.choice.report() })
     }
 }
 
@@ -124,8 +132,10 @@ pub fn event(engine: &mut Engine, event: &Event) {
     match event {
         Event::Ready { .. } => {
             let (replay, stream) = (std::mem::take(&mut engine.lessons.match_.replay), std::mem::take(&mut engine.lessons.match_.stream));
+            // the example has just been asked for, and this is its ground; another match ends it
+            let coach = if engine.lessons.tasks.wanted.is_some() { std::mem::take(&mut engine.lessons.coach) } else { guide::Coach::default() };
             let tasks = tasks::opened(std::mem::take(&mut engine.lessons.tasks), engine.own_land);
-            engine.lessons = Lessons { match_: Match { replay, stream, recording: !engine.sandbox, old_until: surface::now(), ..Default::default() }, tasks, marks: engine.lessons.marks.anew(), ..Default::default() };
+            engine.lessons = Lessons { match_: Match { replay, stream, recording: !engine.sandbox, old_until: surface::now(), ..Default::default() }, tasks, marks: engine.lessons.marks.anew(), coach, ..Default::default() };
         }
         Event::Seeking { .. } | Event::State { .. } if engine.seeking.is_some() => {
             // the picture that is being made may still be the one before
@@ -289,7 +299,8 @@ pub fn buttons(ui: &mut egui::Ui, engine: &mut Engine) {
 
 }
 pub fn windows(context: &egui::Context, app: &mut NativeApp) {
-    if app.engine.as_ref().is_some_and(|engine| engine.lessons.match_.names[1..].iter().any(String::is_empty)) {
+    // in the sandbox another hero may have taken the player's place since
+    if app.engine.as_ref().is_some_and(|engine| engine.sandbox && context.cumulative_pass_nr().is_multiple_of(32) || engine.lessons.match_.names[1..].iter().any(String::is_empty)) {
         for player in 1..=10u8 {
             let name = crate::engine_ui::hero(app, player.into()).map(|hero| hero.name);
             if let (Some(name), Some(engine)) = (name, &mut app.engine) {
@@ -303,6 +314,7 @@ pub fn windows(context: &egui::Context, app: &mut NativeApp) {
     repeats::window(context, app);
     delay::window(context, app);
     builder::window(context, app);
+    library::guide_window(context, app);
     duel::window(context, app);
     drills::window(context, app);
     timing::window(context, app);
@@ -422,10 +434,14 @@ pub fn automation(engine: &mut Engine, line: &str) -> Result<(), String> {
         ["duel", ref rest @ ..] => duel::automation(engine, rest)?,
         ["timing", ref rest @ ..] => timing::automation(engine, rest)?,
         ["choice", ref rest @ ..] => choice::automation(engine, rest)?,
-        // what the player of the led hero would do: order <player> <ability|-> <x> <y>|<player>; press <player> <slot> <player>
+        // what the player of the led hero would do: order <player> <ability|-> <x> <y>|<player>|=<kind of a unit>; press <player> <slot> <player>
         ["order", player, ability, ref to @ ..] => {
             let unit = |player: &str| player.parse().ok().and_then(|player| crate::engine_ui::hero_of_player(engine, player)).ok_or("no such hero");
             let target = match to {
+                [kind] if kind.starts_with('=') => {
+                    let seen = engine.seen();
+                    Target::Unit(seen.units.iter().rev().find(|unit| unit.alive && seen.kinds.get(&unit.kind).is_some_and(|name| *name == kind[1..])).ok_or("no such unit")?.tag)
+                }
                 [other] => Target::Unit(unit(other)?),
                 [x, y] => Target::Point([x.parse().map_err(|_| "x")?, y.parse().map_err(|_| "y")?]),
                 _ => return Err("a player or x y".to_owned()),

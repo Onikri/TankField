@@ -3,7 +3,8 @@
 use super::fields::{self, Owner, Spot, With};
 use super::habit::{Combo, Habit, Moves, Turn, KNOWN};
 use super::plan::{Act, Link, Node, Plan};
-use super::scenario::{Does, Goal, When};
+use super::{chance, hints};
+use super::scenario::{Does, Goal, How, When};
 use super::tasks;
 use crate::egui::{self, Align, Color32, CursorIcon, FontId, Key, Layout, Modifiers, PointerButton, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 use crate::theme::Palette;
@@ -51,6 +52,9 @@ impl View {
     pub fn choose(&mut self, id: u32) {
         self.chosen = Some(Chosen::Node(id));
     }
+    pub fn choose_none(&mut self) {
+        self.chosen = None;
+    }
     /// All of it into the canvas.
     pub fn fit(&mut self) {
         self.fitted = false;
@@ -77,7 +81,7 @@ fn look(node: &Node, p: &Palette, name: &dyn Fn(u8) -> String) -> Look {
         }
         Act::All => (icons::GIT_MERGE, "Дождаться всех".to_owned(), p.text_secondary, "Когда пришли все связи".to_owned()),
         Act::Chance => (icons::SHUFFLE, "Случайно".to_owned(), p.text_secondary, "Одна из связей наугад".to_owned()),
-        Act::Repeat { times } => (icons::REPEAT, "Повторить".to_owned(), p.text_secondary, format!("{times} раз")),
+        Act::Repeat { times } => (icons::REPEAT, "Повторить".to_owned(), p.text_secondary, format!("{times}{}", fields::times(*times))),
         Act::Count { name, by } => (icons::PLUS_MINUS, "Счётчик".to_owned(), p.text_secondary, format!("{name} {by:+}")),
         Act::Check { name, least } => (icons::GIT_FORK, "Проверка".to_owned(), p.text_secondary, format!("{name} не меньше {least}?")),
         Act::Win => (icons::TROPHY, "Победа".to_owned(), p.success, "Сценарий пройден".to_owned()),
@@ -113,6 +117,7 @@ fn when_words(when: &When, name: &dyn Fn(u8) -> String) -> String {
     let any = |player: u8| if player == 0 { "любой враг".to_owned() } else { name(player) };
     match when {
         When::Time { seconds } => format!("{seconds} с"),
+        When::Between { from, to } => format!("от {from} до {to} с"),
         When::Key { combo } => if combo.is_empty() { "Клавиша не выбрана".to_owned() } else { crate::engine_keys::label_of_combo(combo) },
         When::Enter { zone } => if zone[2] > 0.0 { format!("Радиус {:.0}", zone[2]) } else { "Зона не обведена".to_owned() },
         When::Death { player } => name(*player),
@@ -121,8 +126,20 @@ fn when_words(when: &When, name: &dyn Fn(u8) -> String) -> String {
         When::Gone { kind, .. } => tasks::called(kind),
     }
 }
-pub fn does_words(does: &Does, name: &dyn Fn(u8) -> String) -> String {
+fn walk(moves: &Moves, name: &dyn Fn(u8) -> String) -> String {
     let nearest = |player: u8| if player == 0 { "ближайшего врага".to_owned() } else { name(player) };
+    match moves {
+        Moves::Stand => "стоит".to_owned(),
+        Moves::Wander { .. } | Moves::Box { .. } => "ходит в области".to_owned(),
+        Moves::Route { .. } => "идёт по маршруту".to_owned(),
+        Moves::Keep { near, far, .. } => format!("дистанция {near:.0}–{far:.0}"),
+        Moves::Chase { of } => format!("преследует {}", nearest(*of)),
+        Moves::Flee { .. } => "убегает".to_owned(),
+        Moves::Strafe { .. } => "качается".to_owned(),
+        Moves::Guard { whom, .. } => format!("заслоняет {}", nearest(*whom)),
+    }
+}
+pub fn does_words(does: &Does, name: &dyn Fn(u8) -> String) -> String {
     match does {
         Does::Say { text, .. } => if text.is_empty() { "Без слов".to_owned() } else { text.clone() },
         Does::Units { kind, player, count, .. } => format!("{} ×{count}, {}", tasks::called(kind), if *player == 11 { "синие" } else { "красные" }),
@@ -135,21 +152,25 @@ pub fn does_words(does: &Does, name: &dyn Fn(u8) -> String) -> String {
         Does::Level { player, level } => format!("{}: {level}", name(*player)),
         Does::Speed { speed } => format!("×{speed}"),
         Does::Away { kind } => tasks::called(kind),
+        Does::Effect { player, name: effect, how, seconds, .. } => format!("{}: {}{}", name(*player), if effect.is_empty() { "эффект не выбран" } else { effect }, match how {
+            How::Put if *seconds > 0.0 => format!(", {seconds} с"),
+            How::Put => String::new(),
+            How::Take => ", снять".to_owned(),
+            How::Strike => ", удар".to_owned(),
+        }),
+        Does::Cooldown { player, slot, seconds } => format!("{}: {} через {seconds} с", name(*player), fields::slot_word(slot)),
+        Does::Charges { player, slot, left } => format!("{}: {}, осталось {left}", name(*player), fields::slot_word(slot)),
+        Does::Talent { player, talent, on } => match talent.split_once(':') {
+            Some((tier, button)) => format!("{}: {} ряд {tier}, талант {button}", name(*player), if *on { "взять," } else { "убрать," }),
+            None => format!("{}: талант не выбран", name(*player)),
+        },
         Does::Behave { player, habit } => {
-            let mut words = vec![format!("{}: {}", name(*player), match &habit.moves {
-                Moves::Stand => "стоит".to_owned(),
-                Moves::Wander { .. } | Moves::Box { .. } => "ходит в области".to_owned(),
-                Moves::Route { .. } => "идёт по маршруту".to_owned(),
-                Moves::Keep { near, far, .. } => format!("дистанция {near:.0}–{far:.0}"),
-                Moves::Chase { of } => format!("преследует {}", nearest(*of)),
-                Moves::Flee { .. } => "убегает".to_owned(),
-                Moves::Strafe { .. } => "качается".to_owned(),
-                Moves::Guard { whom, .. } => format!("заслоняет {}", nearest(*whom)),
-            })];
+            let mut words = vec![format!("{}: {}", name(*player), walk(&habit.moves, name))];
             if habit.dodge > 0.0 {
                 words.push(format!("уклоняется {:.0} %", habit.dodge));
             }
-            words.extend(habit.combos.iter().map(|combo| combo.steps.iter().map(|step| fields::step_word(step)).collect::<Vec<_>>().join(" → ")));
+            words.extend(habit.rules.iter().map(|rule| format!("если {}: {}", chance::sees_words(&rule.when, name), walk(&rule.moves, name))));
+            words.extend(habit.combos.iter().map(|combo| combo.steps.iter().map(|step| fields::step_word(step, name)).collect::<Vec<_>>().join(" → ")));
             words.join("\n")
         }
     }
@@ -177,7 +198,7 @@ pub struct There {
 }
 /// The combo of this hero's that is known, or his Q.
 fn combo_of(kind: &str, at: u8) -> Combo {
-    KNOWN.iter().find(|known| known.hero == kind).map_or(Combo { at, every: 5.0, aim: 70.0, range: 11.0, steps: vec!["Ability1".to_owned()] }, |known| known.combo(at))
+    KNOWN.iter().find(|known| known.hero == kind).map_or(Combo { at, every: 5.0, aim: 70.0, range: 11.0, least: 0.0, steps: vec!["Ability1".to_owned()] }, |known| known.combo(at))
 }
 /// Behind `from`, or behind a new beginning; the last node is told.
 pub fn put_template(plan: &mut Plan, k: usize, from: Option<u32>, there: &There) -> u32 {
@@ -213,7 +234,7 @@ pub fn put_template(plan: &mut Plan, k: usize, from: Option<u32>, there: &There)
         3 => {
             let kind = "FootmanMinion".to_owned();
             let ring = then(start, 0, Act::Repeat { times: 3 });
-            let one = then(ring, 0, Act::Do { does: Does::Units { kind: kind.clone(), player: if you <= 5 { 12 } else { 11 }, count: 4, at: enemy_at, attack: Some(you_at) } });
+            let one = then(ring, 0, Act::Do { does: Does::Units { kind: kind.clone(), player: if you <= 5 { 12 } else { 11 }, count: 4, at: enemy_at, attack: Some(you_at), spread: 0.0 } });
             let wait = then(one, 0, Act::Wait { when: When::Gone { kind, players: Vec::new() } });
             let won = then(ring, 1, Act::Do { does: Does::Say { text: "Все волны отбиты".to_owned(), seconds: 3.0 } });
             plan.link(wait, 0, ring);
@@ -288,11 +309,6 @@ pub fn lay_out(plan: &mut Plan) {
     }
 }
 
-/// What the builder does with it after the sheet has been drawn.
-#[derive(Default)]
-pub struct Done {
-    pub tries: bool,
-}
 struct Placed {
     id: u32,
     rect: Rect,
@@ -307,10 +323,8 @@ impl Placed {
         Pos2::new(self.rect.right(), self.rect.bottom() - (of as f32 - f32::from(port) - 0.5) * WAY * zoom - 4.0 * zoom)
     }
 }
-/// The sheet itself, along the whole lower edge from `left` on. `rules`: what belongs to the whole scenario; it stands beside the canvas while no
-/// node is chosen.
-pub fn sheet(context: &egui::Context, view: &mut View, plan: &mut Plan, with: &mut With, there: &There, left: f32, rules: &mut dyn FnMut(&mut egui::Ui)) -> Done {
-    let mut done = Done::default();
+/// The sheet itself, along the whole lower edge from `left` on.
+pub fn sheet(context: &egui::Context, view: &mut View, plan: &mut Plan, with: &mut With, there: &There, left: f32) {
     let screen = context.content_rect();
     if view.height <= 0.0 {
         view.height = (screen.height() * 0.5).clamp(300.0, 560.0);
@@ -318,7 +332,7 @@ pub fn sheet(context: &egui::Context, view: &mut View, plan: &mut Plan, with: &m
     let asks = with.spot.is_some();
     let height = if asks { 0.0 } else { view.height.min(screen.height() - 170.0) };
     if height <= 0.0 {
-        return done; // the ground is needed now
+        return; // the ground is needed now
     }
     if view.last.is_none() {
         view.last = Some(plan.clone());
@@ -373,9 +387,6 @@ pub fn sheet(context: &egui::Context, view: &mut View, plan: &mut Plan, with: &m
                 view.fit();
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if kit::button(ui, Some(icons::PLAY), "Проверить", true).clicked() {
-                    done.tries = true;
-                }
                 if let Some((id, why)) = plan.lacks() {
                     let words = RichText::new(format!("{}  {why}", icons::WARNING)).size(13.0).color(p.warning);
                     if ui.add(egui::Label::new(words).truncate().sense(Sense::click())).on_hover_text("Показать этот узел").clicked() && id > 0 {
@@ -392,16 +403,6 @@ pub fn sheet(context: &egui::Context, view: &mut View, plan: &mut Plan, with: &m
             egui::ScrollArea::vertical().id_salt("plan inspector").auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_width(side.width() - 14.0);
                 ui.spacing_mut().item_spacing.y = 7.0;
-                let is_none = match view.chosen {
-                    Some(Chosen::Node(id)) => plan.node(id).is_none(),
-                    Some(Chosen::Link(_)) => false,
-                    None => true,
-                };
-                if is_none {
-                    ui.label(kit::semibold("Правила всей тренировки", 15.0).color(p.text));
-                    rules(ui);
-                    ui.add_space(6.0);
-                }
                 inspector(ui, view, plan, with, there, &p);
             });
         });
@@ -416,7 +417,6 @@ pub fn sheet(context: &egui::Context, view: &mut View, plan: &mut Plan, with: &m
             view.after.clear();
         }
     }
-    done
 }
 fn step_back(view: &mut View, plan: &mut Plan, again: bool) {
     let (from, to) = if again { (&mut view.after, &mut view.before) } else { (&mut view.before, &mut view.after) };
@@ -430,7 +430,7 @@ fn step_back(view: &mut View, plan: &mut Plan, again: bool) {
 fn menu(ui: &mut egui::Ui, with: &With, there: &There) -> Option<Act> {
     ui.set_min_width(250.0);
     let mut taken = None;
-    let mut item = |ui: &mut egui::Ui, icon: &str, word: &str, act: Act| if kit::menu_item(ui, icon, word, None, true).clicked() {
+    let mut item = |ui: &mut egui::Ui, icon: &str, word: &str, act: Act| if kit::menu_item(ui, icon, word, None, true).on_hover_text(match &act { Act::Wait { when } => hints::when(when), Act::Do { does } => hints::does(does), what => hints::node(what) }).clicked() {
         taken = Some(act);
         ui.close();
     };
@@ -456,7 +456,7 @@ fn menu(ui: &mut egui::Ui, with: &With, there: &There) -> Option<Act> {
 fn templates(ui: &mut egui::Ui, view: &mut View, plan: &mut Plan, there: &There) {
     let p = kit::pal(ui);
     for (k, (icon, title, words)) in TEMPLATES.iter().enumerate() {
-        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 60.0), Sense::click());
         let fill = if response.hovered() { p.control_hover } else { p.control };
         ui.painter().rect(rect, 7.0, fill, Stroke::new(1.0_f32, p.stroke), StrokeKind::Inside);
         ui.painter().text(rect.left_center() + Vec2::new(22.0, 0.0), egui::Align2::CENTER_CENTER, icon, FontId::proportional(20.0), p.accent);
@@ -480,7 +480,7 @@ fn draw(ui: &mut egui::Ui, view: &mut View, plan: &mut Plan, with: &mut With, th
     let ground = ui.interact(canvas, ui.id().with("canvas"), Sense::click_and_drag());
     let painter = ui.painter_at(canvas);
     painter.rect(canvas, 8.0, p.viewport, Stroke::new(1.0_f32, p.stroke), StrokeKind::Inside);
-    let name = |player: u8| with.all.iter().find(|hero| hero.player == player).map_or_else(|| format!("Игрок {player}"), |hero| hero.name.clone());
+    let name = |player: u8| fields::name_of(with.all, player);
     let size_of = |look: &Look, ways: usize| Vec2::new(WIDE, HEAD + look.lines.len() as f32 * LINE + if look.lines.is_empty() { 0.0 } else { 10.0 } + if ways > 1 { ways as f32 * WAY + 4.0 } else { 0.0 });
     if !view.fitted && !plan.is_empty() {
         view.fitted = true;
@@ -629,7 +629,7 @@ fn draw(ui: &mut egui::Ui, view: &mut View, plan: &mut Plan, with: &mut With, th
     }
     if plan.is_empty() {
         painter.text(canvas.center() - Vec2::new(0.0, 12.0), egui::Align2::CENTER_CENTER, "Здесь собирается ход тренировки", FontId::new(17.0, crate::theme::semibold()), p.text);
-        painter.text(canvas.center() + Vec2::new(0.0, 14.0), egui::Align2::CENTER_CENTER, "Возьмите заготовку справа или щёлкните правой кнопкой, чтобы добавить узел", FontId::proportional(13.5), p.text_secondary);
+        painter.text(canvas.center() + Vec2::new(0.0, 14.0), egui::Align2::CENTER_CENTER, "Возьмите заготовку справа: она сразу готова к игре. Или щёлкните здесь правой кнопкой и соберите ход сами", FontId::proportional(13.5), p.text_secondary);
     }
     drop(placed);
     if let Some((id, by)) = moved {
@@ -708,11 +708,11 @@ fn inspector(ui: &mut egui::Ui, view: &mut View, plan: &mut Plan, with: &mut Wit
         }
         _ => {
             ui.label(kit::semibold("Заготовки", 15.0).color(p.text));
-            fields::small(ui, "Готовые куски плана. Каждый можно изменить и соединить с другими.");
+            fields::small(ui, "Щёлкните узел на листе, чтобы настроить его. Или возьмите готовый кусок плана: его можно изменить и соединить с другими.");
             return templates(ui, view, plan, there);
         }
     };
-    let name = |player: u8| with.all.iter().find(|hero| hero.player == player).map_or_else(|| format!("Игрок {player}"), |hero| hero.name.clone());
+    let name = |player: u8| fields::name_of(with.all, player);
     let Some(node) = plan.nodes.iter_mut().find(|node| node.id == id) else { return };
     let look = look(node, p, &name);
     let (mut gone, mut copy) = (false, false);
@@ -757,8 +757,8 @@ fn inspector(ui: &mut egui::Ui, view: &mut View, plan: &mut Plan, with: &mut Wit
             ui.menu_button(RichText::new(format!("{}  Добавить цель", icons::PLUS)).size(13.0), |ui| {
                 ui.set_min_width(280.0);
                 for (icon, goal) in fields::new_goals(there.you, there.enemy, there.friend) {
-                    if kit::menu_item(ui, icon, fields::goal_title(&goal), None, goal != Goal::Survive || !goals.contains(&goal)).clicked() {
-                        if goal == Goal::Survive && *seconds == 0 {
+                    if kit::menu_item(ui, icon, fields::goal_title(&goal), None, goal != Goal::Survive || !goals.contains(&goal)).on_hover_text(hints::goal(&goal)).clicked() {
+                        if (goal == Goal::Survive || goal.is_a_limit() && goals.is_empty()) && *seconds == 0 {
                             *seconds = 30;
                         }
                         if matches!(goal, Goal::Reach { .. } | Goal::Hold { .. }) {
@@ -778,12 +778,13 @@ fn inspector(ui: &mut egui::Ui, view: &mut View, plan: &mut Plan, with: &mut Wit
                     ui.add(egui::DragValue::new(seconds).range(1..=3600).suffix(" с"));
                 }
             }
-            fields::small(ui, "У задачи два выхода: сделана или не успел. Без связи из второго сценарий будет проигран.");
+            fields::small(ui, "У задачи два выхода: сделана или не вышло. Без связи из второго сценарий будет проигран.");
         }
         Act::All => fields::small(ui, "Идёт дальше, когда пришла каждая из связей, ведущих сюда."),
         Act::Chance => fields::small(ui, "Каждый раз выбирает одну из исходящих связей случайно. Так тренировку нельзя выучить наизусть."),
         Act::Repeat { times } => {
-            ui.add(egui::DragValue::new(times).range(1..=100).suffix(" раз"));
+            let word = fields::times(*times);
+            ui.add(egui::DragValue::new(times).range(1..=100).suffix(word));
             fields::small(ui, "Выход «Каждый раз» ведёт к повторяемой части. Её конец верните связью сюда. Затем сработает «Когда все».");
         }
         Act::Count { name, by } => {

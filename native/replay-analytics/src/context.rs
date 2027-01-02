@@ -13,10 +13,12 @@ pub struct Settings {
     pub after_window: f32, pub after_room: f32,
     /// What a press may still do after it, how soon a death counts as its doing, how far a better moment is looked for, how old a blow may be that tells the armor, from which missing share of life on one is worth healing, at which share left one is on the brink.
     pub press_window: f32, pub kill_window: f32, pub moment_window: f32, pub armor_window: f32, pub hurt: f32, pub brink: f32,
+    /// How long a hero has to have been beside mercenaries to have gone with them, which share of what they lost he must have taken off to have been their defender.
+    pub escort: f32, pub defends: f32,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { fight_pause: 6.0, focus_window: 2.0, clutch_window: 2.0, vision_before: 30.0, chain_gap: [0.1, 1.0], idle_window: 6.0, click_apart: 1.0, click_window: 0.5, late_minute: 18.0, low_mana: 0.4, well_before: [30.0, 50.0], around: 10.0, freeze: 30.0, answer: [0.1, 2.0], turn: 45.0, after_window: 30.0, after_room: 30.0, press_window: 15.0, kill_window: 4.0, moment_window: 5.0, armor_window: 10.0, hurt: 0.3, brink: 0.3 }
+        Self { fight_pause: 6.0, focus_window: 2.0, clutch_window: 2.0, vision_before: 30.0, chain_gap: [0.1, 1.0], idle_window: 6.0, click_apart: 1.0, click_window: 0.5, late_minute: 18.0, low_mana: 0.4, well_before: [30.0, 50.0], around: 10.0, freeze: 30.0, answer: [0.1, 2.0], turn: 45.0, after_window: 30.0, after_room: 30.0, press_window: 15.0, kill_window: 4.0, moment_window: 5.0, armor_window: 10.0, hurt: 0.3, brink: 0.3, escort: 5.0, defends: 0.05 }
     }
 }
 impl Settings {
@@ -24,7 +26,7 @@ impl Settings {
         [("fight_pause_s", self.fight_pause), ("focus_window_s", self.focus_window), ("clutch_window_s", self.clutch_window), ("vision_before_objective_s", self.vision_before), ("chain_gap_from_s", self.chain_gap[0]),
             ("chain_gap_to_s", self.chain_gap[1]), ("idle_window_s", self.idle_window), ("spam_click_cells", self.click_apart), ("spam_click_s", self.click_window), ("late_game_minute", self.late_minute),
             ("low_mana_share", self.low_mana), ("well_before_from_s", self.well_before[0]), ("well_before_to_s", self.well_before[1]), ("around_cells", self.around), ("freeze_s", self.freeze), ("answer_from_s", self.answer[0]), ("answer_to_s", self.answer[1]), ("answer_turn_degrees", self.turn),
-            ("after_window_s", self.after_window), ("after_room_s", self.after_room), ("press_window_s", self.press_window), ("press_kill_s", self.kill_window), ("press_moment_s", self.moment_window), ("armor_window_s", self.armor_window), ("hurt_share", self.hurt), ("brink_share", self.brink)]
+            ("after_window_s", self.after_window), ("after_room_s", self.after_room), ("press_window_s", self.press_window), ("press_kill_s", self.kill_window), ("press_moment_s", self.moment_window), ("armor_window_s", self.armor_window), ("hurt_share", self.hurt), ("brink_share", self.brink), ("camp_escort_s", self.escort), ("camp_defender_share", self.defends)]
             .into_iter().map(|(k, v)| (k.to_owned(), crate::report::round(v as f64))).collect()
     }
 }

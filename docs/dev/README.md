@@ -1,12 +1,27 @@
 # Tank Field для разработчиков
 
-Руководство по коду [Alpha 7.2](https://github.com/Onikri/TankField/tree/v0.1.0-alpha.7.2). Ссылки открывают файлы в текущей ветке. Если номера строк изменились, ищите указанное имя функции.
+Руководство по коду [Alpha 8](https://github.com/Onikri/TankField/tree/v0.1.0-alpha.8). Ссылки открывают файлы в текущей ветке. Если номера строк изменились, ищите указанное имя функции.
 
 [Сборка, тесты и диагностика](testing.md) · [Клиент, движок и реплеи](runtime.md) · [Сценарии, карты и сеть](features.md) · [Руководство игрока](../RU.md)
 
 [Справочник по файлам и функциям](index/README.md) · [Как изменить расчёт объектов](objectives.md)
 
-## Alpha 7.2. Авторство и поставка
+## Alpha 8. Редактор сценариев
+
+| Что менять | Где |
+|---|---|
+| Шаги создания и восемь целей обучения | [steps.rs](../../native/hots-native-app/src/engine_lessons/steps.rs) |
+| Чего не хватает сценарию и куда ведёт щелчок | [checks.rs](../../native/hots-native-app/src/engine_lessons/checks.rs) |
+| Пояснения к настройкам | [hints.rs](../../native/hots-native-app/src/engine_lessons/hints.rs), новый вид узла без пояснения не соберётся |
+| Страница-инструкция и «Пройти пример» | [guide.rs](../../native/hots-native-app/src/engine_lessons/guide.rs) |
+| Поля узлов | [fields.rs](../../native/hots-native-app/src/engine_lessons/fields.rs), тест `nothing_is_wider_than_its_column` ловит поля за краем колонки |
+| Формат файла и совместимость с Alpha 7.1 | [scenario.rs](../../native/hots-native-app/src/engine_lessons/scenario.rs), список `SINCE_2` |
+| Вомбо-комбо | [wombo.rs](../../native/hots-native-app/src/engine_lessons/wombo.rs) и таблица [wombo.txt](../../native/hots-native-app/src/engine_lessons/wombo.txt) |
+| Случайные места и герои | [chance.rs](../../native/hots-native-app/src/engine_lessons/chance.rs) |
+
+Точка отмотки в [rewind.rs](../../engine/hots-engine/src/play/rewind.rs) пишется с часами картинки на границе такта (`at_the_boundary`). Без этого короткая отмотка назад могла уронить движок.
+
+## Авторство и поставка
 
 В [main.rs](../../native/hots-native-app/src/main.rs) хранится таймер текущего запуска. В [ui.rs](../../native/hots-native-app/src/ui.rs) функция `launch_credit` рисует сведения из [приложения B](../../NOTICE) поверх интерфейса в течение шести секунд. Функция `project_license` открывает полные тексты лицензий в настройках. Обе лицензии встроены в EXE через `include_str!`.
 

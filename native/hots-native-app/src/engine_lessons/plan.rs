@@ -2,7 +2,7 @@
 //! the links; several links from one way out go on side by side. A node that waits keeps the turn until what it waits for has come, a deed is done
 //! at once and passes it on, a task is shown to the pupil and has two ways out: done, and too late. Nothing here knows the engine: tasks.rs tells
 //! what is so in the match and carries out what comes of it.
-use super::scenario::{Does, Goal, When};
+use super::scenario::{needs_time, Does, Goal, When, NO_TIME};
 use super::tasks::Part;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -58,7 +58,7 @@ impl Act {
     /// What its ways out are called.
     pub fn ways(&self) -> &'static [&'static str] {
         match self {
-            Self::Task { .. } => &["Сделано", "Не успел"],
+            Self::Task { .. } => &["Сделано", "Не вышло"],
             Self::Repeat { .. } => &["Каждый раз", "Когда все"],
             Self::Check { .. } => &["Да", "Нет"],
             Self::Win | Self::Lose { .. } => &[],
@@ -141,7 +141,7 @@ impl Plan {
         for node in self.nodes.iter().filter(|node| reached.contains(&node.id)) {
             match &node.what {
                 Act::Task { goals, .. } if goals.is_empty() => return Some((node.id, "У задачи нет цели")),
-                Act::Task { goals, seconds: 0, .. } if goals.contains(&Goal::Survive) => return Some((node.id, "Чтобы продержаться, нужно время: сколько секунд?")),
+                Act::Task { goals, seconds: 0, .. } if needs_time(goals) => return Some((node.id, NO_TIME)),
                 Act::Count { name, .. } | Act::Check { name, .. } if name.trim().is_empty() => return Some((node.id, "Назовите счётчик")),
                 _ => {}
             }
@@ -170,6 +170,10 @@ pub trait Sight {
     /// The goals of a task: `part.reached` is brought up to now. Some: it is over, and whether well.
     fn judges(&self, goals: &[Goal], seconds: u32, part: &mut Part) -> Option<bool>;
     fn begins(&self, goals: &[Goal]) -> Part;
+    /// Why a task was not done, in the pupil's words.
+    fn why(&self, _goals: &[Goal], _part: &Part) -> String {
+        "время вышло".to_owned()
+    }
 }
 #[derive(Debug, PartialEq)]
 pub enum End {
@@ -201,7 +205,8 @@ impl Going {
             self.done.push(id);
             let mut after = plan.after(id, port).peekable();
             if port == 1 && after.peek().is_none() {
-                return (Vec::new(), Some(End::Lost("время вышло".to_owned())));
+                let goals: &[Goal] = if let Some(Act::Task { goals, .. }) = plan.node(id).map(|node| &node.what) { goals } else { &[] };
+                return (Vec::new(), Some(End::Lost(sight.why(goals, &part))));
             }
             turns.extend(after.map(|to| (id, to)));
         }

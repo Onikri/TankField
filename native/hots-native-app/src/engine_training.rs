@@ -214,6 +214,10 @@ pub fn show(ctx: &egui::Context, app: &mut NativeApp) {
 
 /// The grounds the map editor makes from nothing (`hots_map_project::Own`): the name says all there is to know of one.
 const OWN: &str = "own-";
+/// A ground of the client's own, whose script has what the editor and the trainings ask for (hots-formats, `FOR_THE_EDITOR` of arena.rs).
+pub fn has_our_script(slug: &str) -> bool {
+    slug.starts_with(OWN) || ARENAS.iter().any(|(_, own)| *own == slug)
+}
 /// The sets of the ground's textures that such a map can have, read once.
 pub fn sets_of_textures() -> Result<&'static [hots_map_catalog::grounds::Set], String> {
     static SETS: OnceLock<Vec<hots_map_catalog::grounds::Set>> = OnceLock::new();

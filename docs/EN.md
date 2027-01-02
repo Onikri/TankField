@@ -1,6 +1,6 @@
 # Tank Field • Alpha guide
 
-[Windows x64 downloads](https://github.com/Onikri/TankField/releases/tag/v0.1.0-alpha.7.2) · [Русский](RU.md)
+[Windows x64 downloads](https://github.com/Onikri/TankField/releases/tag/v0.1.0-alpha.8) · [Русский](RU.md)
 
 Upgrades reuse the existing folder. Uninstall the previous copy first to relocate it. Your profile is preserved. If annotations disappear, click **2D** at the bottom of the drawing toolbar.
 
@@ -38,6 +38,17 @@ Press **Ctrl+,** and click **Сохранить отчёт об ошибках**
 * **Practice.** Pick a drill or set up heroes, levels and talents in the sandbox. Open «Сценарии» to define objectives and enemy behavior for a repeatable drill.
 * **Команда (Team).** Manage replays, player roles and stats. Use the same build for everyone in a room. Online features depend on server availability and were not verified over the internet for this alpha.
 * **Редактор карт (Map editor).** Shape terrain, place buildings and mercenary camps, then press «Играть» to playtest. Ice Crown in the trailer is a separate map pack.
+
+## Scenarios
+
+Open “Сценарии” (Scenarios) → “Создать сценарий” (Create).
+
+* **Собрать по шагам (step by step).** Choose the skill, heroes, enemy behavior, goal and rules.
+* **Пройти пример (guided example).** Six tasks inside the editor, from opening the plan to saving the drill.
+* **Tabs.** Heroes, Plan, Rules, More. The line above the buttons names what is missing. Click it to go there.
+* **Share.** In “Мои сценарии” choose “…” → “Показать файл” and send that file. The other player adds it with “Добавить файл”.
+
+Scenarios that use the new Alpha 8 features do not open in Alpha 7.1.
 
 ## Known limitations and feedback
 

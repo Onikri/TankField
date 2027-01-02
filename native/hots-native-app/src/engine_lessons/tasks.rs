@@ -1,10 +1,12 @@
 //! A scenario as it is played (scenario.rs says what one is): the map is opened, the units are placed, all stand still until the user begins;
 //! then the goals are watched and the steps come at their time or their key. "Again" is a way back in the match itself, to the loop it began at.
 use super::builder;
+use super::chance;
 use super::plan::{Act, End, Going, Sight};
 use super::course::{back_to, go_to, in_turn, look};
 use super::trainings::Training;
-use super::scenario::{self, Does, Drawn, Goal, Leader, Mission, Scenario, Step, When};
+use super::wombo::{self, Wombo};
+use super::scenario::{self, needs_time, Does, Drawn, Goal, How, Leader, Mission, Scenario, Step, When};
 use super::{data::UNITS, now, LOOPS};
 use crate::egui::{self, Align2, Rect, RichText, Vec2};
 use crate::engine_keys::{self, Whose};
@@ -44,8 +46,10 @@ enum Phase {
 }
 struct Attempt {
     task: Scenario,
-    /// As it is written, without a level.
+    /// As it is written, without a level and before the draw (chance.rs).
     plain: Scenario,
+    /// It goes on as soon as all stand: "Again" of one that is drawn anew.
+    at_once: bool,
     file: Option<PathBuf>,
     purpose: Purpose,
     project: Option<Project>,
@@ -83,6 +87,10 @@ struct Run {
     says: Option<(String, u32)>,
     /// The camera has gone to the user's hero, where he stands now that all is put back.
     looked: bool,
+    /// Where he was seen last.
+    stood: Option<[f32; 2]>,
+    /// How far he has been carried faster than anybody runs, until now.
+    flown: f32,
     /// The scene of the mission that was set off.
     scene: Vec<Shot>,
     /// The mission just done, and until when that is told.
@@ -91,14 +99,60 @@ struct Run {
     going: Going,
     tasks_done: Vec<String>,
     hits: Hits,
+    pace: Pace,
     /// The kinds whose units go now.
     away: Vec<String>,
     /// Deeds for heroes who are not there yet: he who has died comes anew only in the loops after. Until when each is waited for.
     late: Vec<(Does, u32)>,
     /// Who has come anew, and until when he is kept off his mount.
     afoot: Vec<(u8, u32)>,
+    /// The kind of every hero as he is placed. In another one at the next round (a spirit, a pilot without her machine) he comes anew, and the unit he
+    /// was does not count any more.
+    usual: [Option<u32>; 11],
+    left: [u32; 11],
     /// The last things the habits have done, for the report.
     habits: VecDeque<String>,
+    /// How far the combo of several heroes is in this round, and whether the model plays the pupil's part.
+    played: wombo::Played,
+    model: bool,
+    /// Of this try: what comes by chance, and how many times something did.
+    dice: u32,
+    rolls: u32,
+}
+/// What the pupil's weapon has done since its first shot, in loops (`Event::Weapon`), and the damage of its blows. Who stands and shoots lets it wait
+/// for none; each loop it waits is damage that is not done.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+struct Pace {
+    reloads: u32,
+    waits: u32,
+    /// Of those that it waited: the enemy was within its range.
+    near: u32,
+    dealt: f32,
+}
+impl Pace {
+    fn sees(&mut self, reloads: bool, near: bool) {
+        if reloads {
+            self.reloads += 1;
+        } else if self.reloads > 0 {
+            self.waits += 1;
+            self.near += u32::from(near);
+        }
+    }
+    /// In percent of what it could have done.
+    fn share(&self) -> f32 {
+        self.waits as f32 * 100.0 / (self.waits + self.reloads).max(1) as f32
+    }
+    fn lost(&self) -> f32 {
+        self.dealt * self.waits as f32 / self.reloads.max(1) as f32
+    }
+    fn words(&self, most: u32) -> String {
+        format!("потеряно урона {:.0} из {:.0} ({:.0} %, можно {most} %)", self.lost(), self.dealt + self.lost(), self.share())
+    }
+    /// Where it was lost.
+    fn why(&self) -> String {
+        let seconds = |loops: u32| format!("{:.1}", loops as f32 / LOOPS).replace('.', ",");
+        format!("Оружие было готово, а выстрела не было {} с: враг в радиусе атаки {} с, дальше него {} с", seconds(self.waits), seconds(self.near), seconds(self.waits - self.near))
+    }
 }
 /// Which of the pupil's abilities has hit whom: one ability hits one hero once, however often what it leaves hurts him.
 #[derive(Clone, Default)]
@@ -150,6 +204,13 @@ pub struct Part {
     struck: [u32; 11],
     missed: [u32; 11],
     landed: [u32; 11],
+    /// The pupil's part of a combo: done so often, or spoilt.
+    combos: u32,
+    spoilt: bool,
+    /// Life, by player: what the pupil has taken from his hero and given back to him, and what the pupil has lost by him.
+    dealt: [f32; 11],
+    healed: [f32; 11],
+    taken: [f32; 11],
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Progress {
@@ -180,6 +241,26 @@ impl Part {
     fn of(all: &[u32; 11], player: u8) -> u32 {
         if player == 0 { all.iter().sum() } else { all[usize::from(player).min(10)] }
     }
+    fn report(&self) -> serde_json::Value {
+        serde_json::json!({ "dealt": self.dealt, "healed": self.healed, "taken": self.taken, "combos": self.combos, "spoilt": self.spoilt })
+    }
+    fn sum(all: &[f32; 11], player: u8) -> f32 {
+        if player == 0 { all.iter().sum() } else { all[usize::from(player).min(10)] }
+    }
+    /// More is lost than may be.
+    fn is_hurt(&self, goals: &[Goal]) -> bool {
+        goals.iter().any(|goal| matches!(goal, Goal::Spare { player, amount } if Self::sum(&self.taken, *player) > *amount))
+    }
+    /// Why it was not done.
+    fn why(&self, goals: &[Goal]) -> &'static str {
+        if self.is_hurt(goals) {
+            "получено слишком много урона"
+        } else if self.spoilt && goals.iter().any(|goal| matches!(goal, Goal::Combo { .. })) {
+            "комбинация сорвалась"
+        } else {
+            "время вышло"
+        }
+    }
     /// How many heroes the side against this player has lost.
     fn slain(&self, you: u8) -> u32 {
         others(you).map(|player| self.fell[player]).sum()
@@ -193,14 +274,18 @@ fn others(you: u8) -> std::ops::RangeInclusive<usize> {
 const MIND: [&str; 3] = ["AIThinkTree", "Attributes[Minion]", "Attributes[Merc]"];
 /// They are led so often, in loops (`Command::Lead`).
 const LED: u32 = 8;
+/// A dash is shorter than that.
+const CARRIED: f32 = 15.0;
+/// Cells a second: nobody runs so fast, the medivac flies with 28.
+const FLIES: f32 = 12.0;
 fn has_a_mind(said: &[String]) -> bool {
     matches!(said, [mind, of_the_lanes @ ..] if !mind.is_empty() && of_the_lanes.iter().any(|is| is == "1"))
 }
 impl Run {
     fn new(task: &Scenario) -> Self {
         // every try has its own chances
-        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.subsec_nanos());
-        Self { whole: Part::new(&task.goals, &task.steps, 0), going: Going::new(seed), ..Self::default() }
+        let seed = a_seed();
+        Self { whole: Part::new(&task.goals, &task.steps, 0), going: Going::new(seed), dice: seed, ..Self::default() }
     }
     fn every_part(&mut self) -> impl Iterator<Item = &mut Part> {
         [&mut self.whole, &mut self.part].into_iter().chain(self.going.on.iter_mut().map(|one| &mut one.1))
@@ -254,7 +339,7 @@ impl Tasks {
                 "file": a.file.as_ref().map(|file| file.to_string_lossy()), "level": self.level.0, "model": self.model, "title": a.task.title, "goals": format!("{:?}", a.task.goals), "purpose": format!("{:?}", a.purpose), "phase": format!("{:?}", a.phase), "from": a.from, "since": a.since.elapsed().as_secs_f32(),
                 "abilities": a.run.abilities, "reached": a.run.whole.reached, "done": a.run.whole.done, "says": a.run.says.as_ref().map(|says| &says.0), "lived": a.run.whole.lived, "died": a.run.whole.died,
                 "mission": a.run.mission, "missions": a.task.missions.len(), "stage": format!("{:?}", a.run.stage), "mission_from": a.run.part.from, "mission_reached": a.run.part.reached, "mission_done": a.run.part.done, "mission_fell": a.run.part.fell,
-                "plan_on": a.run.going.on.iter().map(|one| one.0).collect::<Vec<_>>(), "plan_done": a.run.going.done, "counts": a.run.going.counts, "habits": a.run.habits, "struck": a.run.whole.struck, "missed": a.run.whole.missed, "landed": a.run.whole.landed,
+                "plan_on": a.run.going.on.iter().map(|one| one.0).collect::<Vec<_>>(), "plan_done": a.run.going.done, "counts": a.run.going.counts, "habits": a.run.habits, "played": a.run.played, "struck": a.run.whole.struck, "missed": a.run.whole.missed, "landed": a.run.whole.landed, "whole": a.run.whole.report(), "who": a.task.who(), "places": a.task.places(), "pace": a.run.pace, "lost": a.run.pace.share(),
                 "minds": a.minds.iter().filter(|(_, said)| has_a_mind(said)).map(|(kind, _)| kind).collect::<Vec<_>>(), "goes": a.run.goes.iter().map(|(unit, (to, _))| (unit, to)).collect::<Vec<_>>(),
             })),
         })
@@ -276,7 +361,21 @@ pub fn opened(tasks: Tasks, own_land: bool) -> Tasks {
 }
 pub fn event(engine: &mut Engine, event: &Event) {
     let goes = engine.seeking.is_none();
+    let names = &engine.lessons.match_.names;
     let Some(attempt) = &mut engine.lessons.tasks.attempt else { return };
+    if let Event::Blow { whom, by, amount, heals, at, .. } = event {
+        // only between heroes: 0 is anybody else, 11 and 12 are the troops and the buildings
+        if goes && attempt.phase == Phase::Going && *at >= attempt.from && (1..=10).contains(whom) && (1..=10).contains(by) {
+            let (you, whom, by) = (attempt.task.you, *whom, *by);
+            let is_foe = |player: u8| (player <= 5) != (you <= 5);
+            attempt.run.every_part().for_each(|part| match heals {
+                true if by == you && !is_foe(whom) => part.healed[usize::from(whom)] += amount,
+                false if by == you && is_foe(whom) => part.dealt[usize::from(whom)] += amount,
+                false if whom == you && is_foe(by) => part.taken[usize::from(by)] += amount,
+                _ => {}
+            });
+        }
+    }
     match event {
         Event::Placed { unit } if matches!(attempt.phase, Phase::Placing(_)) => attempt.placed.push(*unit),
         Event::Placed { unit } => {
@@ -297,7 +396,25 @@ pub fn event(engine: &mut Engine, event: &Event) {
                 attempt.run.habits.pop_front();
             }
             let player = usize::from(*player).min(10);
-            if player == usize::from(attempt.task.you) {
+            let is_you = player == usize::from(attempt.task.you);
+            if is_you {
+                // one that comes again and again may go wrong
+                let is_the_one = !attempt.task.beats.is_empty() || attempt.task.every_habit().any(|(player, habit)| player == attempt.task.you && habit.judge.is_some() && habit.once.is_some());
+                attempt.run.every_part().for_each(|part| {
+                    part.combos += u32::from(what == "combo");
+                    part.spoilt |= what == "broken" && is_the_one;
+                });
+                // a combo of the builder's has no list of turns: what is his to do is said in the middle
+                if let Some((text, seconds)) = attempt.task.beats.is_empty().then(|| turn_words(what, names)).flatten() {
+                    attempt.run.says = Some((text, *at + (seconds * LOOPS) as u32));
+                }
+            }
+            if !attempt.task.beats.is_empty() {
+                if let Some(why) = attempt.run.played.hears(&attempt.task.beats, player as u8, what, *at, is_you) {
+                    attempt.run.says = Some((why, *at + (3.5 * LOOPS) as u32));
+                }
+            }
+            if is_you {
                 // the model pupil presses by a habit of his own
                 if what.starts_with("cast ") {
                     attempt.run.abilities += 1;
@@ -317,6 +434,8 @@ pub fn event(engine: &mut Engine, event: &Event) {
                 run.every_part().for_each(|part| part.landed[whom] += 1);
             }
         }
+        Event::Blow { whom, by, heals: false, weapon: true, amount, at, .. } if goes && attempt.phase == Phase::Going && *by == attempt.task.you && whom != by && *at >= attempt.from => attempt.run.pace.dealt += amount,
+        Event::Weapon { player, reloads, near, at } if goes && attempt.phase == Phase::Going && *player == attempt.task.you && *at >= attempt.from => attempt.run.pace.sees(*reloads, *near),
         Event::Refused { text } => {
             if attempt.run.coming.front().is_some_and(|(kind, _)| text.contains(kind.as_str())) {
                 attempt.run.coming.pop_front();
@@ -324,6 +443,19 @@ pub fn event(engine: &mut Engine, event: &Event) {
         }
         _ => {}
     }
+}
+/// What the engine tells of the pupil's own turn (`judge` of play/drill.rs), and for how many seconds it is shown.
+fn turn_words(what: &str, names: &[String; 11]) -> Option<(String, f32)> {
+    let key = |slot: &str| if slot == "Use" { "правая кнопка по порталу или кораблю".to_owned() } else { super::fields::slot_word(slot).to_owned() };
+    Some(match what.split(' ').collect::<Vec<_>>()[..] {
+        ["near", "0"] => ("Подойдите к врагу".to_owned(), 2.0),
+        ["near", whom] => (format!("Подойдите: {}", names.get(whom.parse::<usize>().ok()?)?), 2.0),
+        ["now", slot] => (format!("Ваш ход: {}", key(slot)), 2.0),
+        ["late", slot] => (format!("Поздно: {}", key(slot)), 3.0),
+        ["early", slot] => (format!("Рано: {}", key(slot)), 3.0),
+        ["wrong", slot] => (format!("Не на того: {}", key(slot)), 3.0),
+        _ => return None,
+    })
 }
 fn refuse(engine: &mut Engine, why: impl Into<String>) {
     engine.refused = Some((why.into(), Instant::now()));
@@ -368,12 +500,25 @@ pub fn start(engine: &mut Engine, task: Scenario, file: Option<PathBuf>, purpose
     }
     let plain = task;
     let task = if plain.by_level && purpose == Purpose::Play { plain.at_level(engine.lessons.tasks.level.0) } else { plain.clone() };
+    let task = if purpose != Purpose::Edit && task.is_drawn() { task.drawn(a_seed()) } else { task };
     super::only(engine, Some(super::Going::Task));
     in_turn(engine, Command::Recorded(false));
     in_turn(engine, Command::Play);
     engine.lessons.builder.open = false;
     let run = Run::new(&task);
-    engine.lessons.tasks.attempt = Some(Attempt { task, plain, file, purpose, project, phase: Phase::Gates, from: 0, since: Instant::now(), placed: Vec::new(), moved: 0, checkpoint: None, minds: HashMap::new(), run });
+    engine.lessons.tasks.attempt = Some(Attempt { task, plain, at_once: false, file, purpose, project, phase: Phase::Gates, from: 0, since: Instant::now(), placed: Vec::new(), moved: 0, checkpoint: None, minds: HashMap::new(), run });
+}
+fn a_seed() -> u32 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |now| now.subsec_nanos() ^ now.as_secs() as u32)
+}
+/// Once more from its beginning. One that is drawn is placed anew: another hero and another side come only so.
+fn once_more(engine: &mut Engine) {
+    let drawn = engine.lessons.tasks.attempt.as_ref().filter(|attempt| attempt.plain.is_drawn() && attempt.purpose != Purpose::Edit);
+    let Some((plain, file, purpose)) = drawn.map(|attempt| (attempt.plain.clone(), attempt.file.clone(), attempt.purpose)) else { return again(engine, true) };
+    start(engine, plain, file, purpose);
+    if let Some(attempt) = &mut engine.lessons.tasks.attempt {
+        attempt.at_once = true;
+    }
 }
 /// The training this result belongs to, and its level.
 fn training_of(file: Option<&PathBuf>) -> Option<(&'static Training, usize)> {
@@ -383,15 +528,25 @@ pub fn start_training(engine: &mut Engine, one: &'static Training, hero: &str, l
     engine.lessons.tasks.level = Level(level);
     start(engine, one.scenario(hero, level), Some(PathBuf::from(one.result_of(level))), Purpose::Play);
 }
+fn wombo_of(file: Option<&PathBuf>) -> Option<(&'static Wombo, String, usize)> {
+    wombo::of_a_result(&file?.to_string_lossy())
+}
+pub fn start_wombo(engine: &mut Engine, one: &'static Wombo, hero: &str, level: usize) {
+    engine.lessons.tasks.level = Level(level);
+    start(engine, one.scenario(hero, level), Some(PathBuf::from(one.result_of(hero, level))), Purpose::Play);
+}
 /// The levels to choose from, if it has any.
 fn has_levels(attempt: &Attempt) -> bool {
-    attempt.purpose == Purpose::Play && (attempt.plain.by_level || training_of(attempt.file.as_ref()).is_some())
+    attempt.purpose == Purpose::Play && (attempt.plain.by_level || training_of(attempt.file.as_ref()).is_some() || wombo_of(attempt.file.as_ref()).is_some())
 }
 /// The same one from its beginning, as hard as that.
 fn at_the_level(engine: &mut Engine, level: usize) {
     engine.lessons.tasks.level = Level(level);
     let Some(attempt) = &engine.lessons.tasks.attempt else { return };
     let you = attempt.plain.you;
+    if let Some((one, hero, _)) = wombo_of(attempt.file.as_ref()) {
+        return start_wombo(engine, one, &hero, level);
+    }
     match training_of(attempt.file.as_ref()) {
         Some((one, _)) => {
             let hero = attempt.plain.who().into_iter().find(|(player, _)| *player == you).map_or_else(|| one.heroes[0].to_owned(), |who| who.1);
@@ -519,12 +674,17 @@ pub fn placement_of(project: &Project) -> Vec<String> {
     }
     all.iter().map(hots_play::play::live::line).collect()
 }
+fn the_fog(on: bool) -> Command {
+    Command::Asks { what: if on { "TankField_Fog" } else { "TankField_NoFog" }.to_owned(), with: Vec::new() }
+}
 /// All as it was at its beginning.
 fn again(engine: &mut Engine, play: bool) {
     let Some(attempt) = &mut engine.lessons.tasks.attempt else { return };
     (attempt.phase, attempt.run) = (if play { Phase::Going } else { Phase::Ready }, Run::new(&attempt.task));
     let (from, you, leaders, purpose) = (attempt.from, attempt.task.you, attempt.task.leaders.clone(), attempt.purpose);
     let camps = attempt.project.as_ref().map(camps).unwrap_or_default();
+    let fog = crate::engine_training::has_our_script(&attempt.task.ground).then(|| attempt.task.fog || attempt.project.as_ref().is_some_and(|project| project.fog));
+    let watched = if attempt.task.lost > 0 { format!("watch {you}") } else { "watch".to_owned() };
     let (heroes, _) = attempt.task.heroes();
     let (keys, zones) = (keys(&attempt.task, &attempt.run), zones(&attempt.task, &attempt.run));
     (attempt.checkpoint, attempt.since) = (None, Instant::now());
@@ -542,7 +702,11 @@ fn again(engine: &mut Engine, play: bool) {
         return edit_on(engine);
     }
     camps.into_iter().for_each(|camp| in_turn(engine, camp));
-    in_turn(engine, Command::Behave { player: 0, how: "watch".to_owned() });
+    // the match may still have the fog of the scenario before this one
+    if let Some(fog) = fog {
+        in_turn(engine, the_fog(fog));
+    }
+    in_turn(engine, Command::Behave { player: 0, how: watched });
     talents_again(engine);
     // a training begins on foot
     if engine.lessons.tasks.attempt.as_ref().is_some_and(|attempt| super::trainings::is_the_arena(&attempt.task.ground)) {
@@ -552,7 +716,7 @@ fn again(engine: &mut Engine, play: bool) {
     if engine.lessons.tasks.model {
         engine.lessons.tasks.model_at = None;
         match engine.lessons.tasks.attempt.as_ref().and_then(|attempt| model_of(&attempt.plain, attempt.file.as_ref())).as_deref() {
-            Some("zone" | "units") | None => {}
+            Some("zone" | "zone dodge" | "units") | None => {}
             Some(heals) if heals.starts_with("heals ") => {}
             Some(ai) if ai.starts_with("ai ") => in_turn(engine, Command::Ai { player: you, on: true, difficulty: ai[3..].parse().unwrap_or(14) }),
             Some(how) => in_turn(engine, Command::Behave { player: you, how: how.to_owned() }),
@@ -576,13 +740,18 @@ fn talents_again(engine: &mut Engine) {
     let Some(attempt) = tasks.attempt.as_ref().filter(|attempt| attempt.purpose == Purpose::Play) else { return };
     let Some((hero, level)) = pupil(&attempt.task) else { return };
     let you = attempt.task.you;
-    let taken: Vec<String> = tasks.talents.get(&hero).into_iter().flatten().filter(|(tier, _)| TIERS.get(usize::from(**tier).wrapping_sub(1)).is_some_and(|from| *from <= level)).map(|(_, talent)| talent.clone()).collect();
+    // one of a tier: what the scenario has given him stays
+    let given: Vec<String> = attempt.task.place.iter().filter_map(|line| hots_play::play::live::read(line).ok()).find_map(|line| match line {
+        Command::Hero { player, talents, .. } if player == you => Some(talents.iter().filter_map(|talent| Some(talent.split_once(':')?.0.to_owned())).collect()),
+        _ => None,
+    }).unwrap_or_default();
+    let taken: Vec<String> = tasks.talents.get(&hero).into_iter().flatten().filter(|(tier, _)| TIERS.get(usize::from(**tier).wrapping_sub(1)).is_some_and(|from| *from <= level) && !given.contains(&tier.to_string())).map(|(_, talent)| talent.clone()).collect();
     taken.into_iter().for_each(|talent| in_turn(engine, Command::Talent { player: you, talent, on: true }));
 }
 /// The mission that was lost once more, from what set it off.
 fn from_the_mission(engine: &mut Engine) {
     let Some(attempt) = &mut engine.lessons.tasks.attempt else { return };
-    let Some((from, run)) = attempt.checkpoint.clone() else { return again(engine, true) };
+    let Some((from, run)) = attempt.checkpoint.clone() else { return once_more(engine) };
     (attempt.phase, attempt.run) = (Phase::Going, run);
     let keys = keys(&attempt.task, &attempt.run);
     back_to(engine, from);
@@ -593,12 +762,13 @@ fn from_the_mission(engine: &mut Engine) {
 fn edit_on(engine: &mut Engine) {
     engine_keys::of_a_scenario(&[]);
     if let Some(attempt) = engine.lessons.tasks.attempt.take() {
-        builder::take(engine, attempt.task, attempt.file);
+        builder::take(engine, attempt.plain, attempt.file);
     }
 }
 pub fn leave(engine: &mut Engine) {
     let Some(attempt) = &engine.lessons.tasks.attempt else { return };
     let led: Vec<u8> = attempt.task.heroes().0;
+    let clears = attempt.task.fog && crate::engine_training::has_our_script(&attempt.task.ground);
     let (purpose, from, stands) = (attempt.purpose, attempt.from, !matches!(attempt.phase, Phase::Gates | Phase::Placing(_) | Phase::Settling));
     engine.lessons.marks.show_goal(None);
     if engine.speed != 1.0 {
@@ -606,8 +776,16 @@ pub fn leave(engine: &mut Engine) {
     }
     led.into_iter().for_each(|player| in_turn(engine, Command::Behave { player, how: String::new() }));
     if purpose == Purpose::Play {
+        if clears {
+            in_turn(engine, the_fog(false));
+        }
         engine.lessons.marks.draw(&[]);
         return engine.lessons.tasks.rest();
+    }
+    if let Some(attempt) = engine.lessons.tasks.attempt.as_ref().filter(|attempt| attempt.plain.is_drawn() && stands) {
+        // the draw has placed another one than the one that is written
+        let (plain, file) = (attempt.plain.clone(), attempt.file.clone());
+        return start(engine, plain, file, Purpose::Edit);
     }
     if stands {
         // as it was placed: what the trial has made of it is of no use to the builder
@@ -669,8 +847,9 @@ pub fn go_on(engine: &mut Engine) {
         Phase::Placing(since) => stand(engine, at, since),
         Phase::Settling if at == attempt.from => {
             let drawn: Vec<Drawn> = attempt.task.marks.clone();
+            let goes = attempt.at_once;
             engine.lessons.marks.draw(&drawn);
-            again(engine, false);
+            again(engine, goes);
         }
         Phase::Ready if engine.playing => set(engine, Phase::Going),
         Phase::Going if matches!(attempt.run.stage, Progress::Shown(_) | Progress::Counted(_)) => rest(engine),
@@ -768,11 +947,14 @@ fn watch(engine: &mut Engine, at: u32) {
     let seen = engine.seen();
     let Some(mut attempt) = engine.lessons.tasks.attempt.take() else { return };
     let (task, run) = (&attempt.task, &mut attempt.run);
+    run.model = engine.lessons.tasks.model;
     if run.last == 0 {
         (run.whole.from, run.part.from) = (attempt.from, attempt.from);
     }
-    let hero = |player: u8| seen.units.iter().find(|unit| unit.player == player && unit.alive && engine.tactics.hero_of(seen.kinds.get(&unit.kind)).is_some()).copied();
+    let left = run.left;
+    let hero = |player: u8| seen.units.iter().find(|unit| unit.player == player && unit.alive && unit.tag != left[usize::from(player)] && engine.tactics.hero_of(seen.kinds.get(&unit.kind)).is_some()).copied();
     let heroes: [Option<_>; 11] = std::array::from_fn(|player| if player == 0 { None } else { hero(player as u8) });
+    (1..11).for_each(|player| if run.usual[player].is_none() { run.usual[player] = heroes[player].map(|hero| hero.kind.into()) });
     run.whole.see(|player| heroes[player].is_some());
     run.part.see(|player| heroes[player].is_some());
     let you = heroes[usize::from(task.you)];
@@ -783,12 +965,23 @@ fn watch(engine: &mut Engine, at: u32) {
     if !run.looked && you.is_some() && at <= before + 2 * LOOPS as u32 {
         (engine.focus, run.looked) = (you.map(|you| you.tag), true);
     }
+    // in a combo he is carried far away (the medivac flies, the next round begins at once): as soon as he is there the camera comes to him
+    if let Some(you) = you.filter(|_| !task.beats.is_empty() && passed > 0) {
+        let way = run.stood.replace(you.at).map_or(0.0, |was| (you.at[0] - was[0]).hypot(you.at[1] - was[1]));
+        if way / passed as f32 * LOOPS > FLIES {
+            run.flown += way;
+        } else if std::mem::take(&mut run.flown) > CARRIED {
+            engine.focus = Some(you.tag);
+        }
+    }
     run.last = at;
     let made = (run.made_at, run.coming.is_empty());
+    let dice = run.dice;
     // the name of a key's step, and what else sets something off
     let comes = |when: &When, part: &Part, key: &str| match when {
         When::Key { .. } => pressed.iter().any(|name| name == key),
         When::Time { seconds } => at.saturating_sub(part.from) as f32 >= seconds * LOOPS,
+        When::Between { from, to } => at.saturating_sub(part.from) as f32 >= (from + (to - from).max(0.0) * chance::share(dice, chance::of_a_name(key) ^ part.from)) * LOOPS,
         When::Enter { zone } => within(*zone),
         When::Death { player } => part.died[usize::from(*player)],
         When::Weak { player, percent } => heroes[usize::from(*player)].is_some_and(|hero| hero.life_max > 0.0 && hero.life * 100.0 < percent * hero.life_max),
@@ -861,7 +1054,10 @@ fn watch(engine: &mut Engine, at: u32) {
                     let stands = seen.units.iter().any(|unit| unit.alive && (players.is_empty() || players.contains(&unit.player)) && seen.kinds.get(&unit.kind) == Some(kind));
                     !is_to_come && !stands && at > made.0 + 8 && made.1
                 }
-                Goal::Survive => false,
+                Goal::Survive | Goal::Spare { .. } => false,
+                Goal::Deal { player, amount } => Part::sum(&part.dealt, *player) >= *amount,
+                Goal::Heal { player, amount } => Part::sum(&part.healed, *player) >= *amount,
+                Goal::Combo { count } => part.combos >= *count,
                 Goal::Reach { zone } => within(*zone),
                 Goal::Dodge { player, count } => Part::of(&part.missed, *player) >= *count,
                 Goal::Land { player, count } => Part::of(&part.landed, *player) >= *count,
@@ -883,8 +1079,15 @@ fn watch(engine: &mut Engine, at: u32) {
     /// Some: it is over, and whether well.
     fn outcome(goals: &[Goal], part: &Part, seconds: u32, at: u32) -> Option<bool> {
         let is_late = seconds > 0 && at.saturating_sub(part.from) >= seconds * LOOPS as u32;
-        let others = goals.iter().zip(&part.reached).all(|(goal, reached)| *reached || *goal == Goal::Survive);
-        if others && (!goals.contains(&Goal::Survive) || is_late) { Some(true) } else { is_late.then_some(false) }
+        if part.spoilt && goals.iter().any(|goal| matches!(goal, Goal::Combo { .. })) {
+            return Some(false);
+        }
+        if part.is_hurt(goals) {
+            return Some(false);
+        }
+        let others = goals.iter().zip(&part.reached).all(|(goal, reached)| *reached || goal.is_a_limit());
+        let ends_by_time = goals.contains(&Goal::Survive) || seconds > 0 && needs_time(goals);
+        if others && (!ends_by_time || is_late) { Some(true) } else { is_late.then_some(false) }
     }
     for (does, until) in std::mem::take(&mut run.late) {
         if about(&does).is_some_and(|player| heroes[usize::from(player)].is_none()) {
@@ -920,7 +1123,7 @@ fn watch(engine: &mut Engine, at: u32) {
     }
     let was = (run.stage, run.mission, run.whole.reached.clone(), run.part.reached.clone());
     reaches(&task.goals, &task.steps, &mut run.whole);
-    let mut late = false;
+    let mut late = None;
     if let (Some(mission), Progress::Goes) = (mission, run.stage) {
         reaches(&mission.goals, &mission.steps, &mut run.part);
         match outcome(&mission.goals, &run.part, mission.seconds, at) {
@@ -930,7 +1133,7 @@ fn watch(engine: &mut Engine, at: u32) {
                 // what sets the next one off counts from here on
                 run.part = Part { from: at, alive: run.part.alive, ..Part::default() };
             }
-            Some(false) => late = true,
+            Some(false) => late = Some(run.part.why(&mission.goals)),
             None => {}
         }
     }
@@ -954,12 +1157,14 @@ fn watch(engine: &mut Engine, at: u32) {
         over(false, &format!("{}: здоровья меньше {percent:.0} %", engine.lessons.match_.names[usize::from(*player)]))
     } else if let Some(End::Lost(why)) = &end_of_the_plan {
         over(false, if why.is_empty() { "задача провалена" } else { why })
-    } else if late {
-        over(false, "время вышло")
+    } else if let Some(why) = late {
+        over(false, why)
+    } else if whole == Some(true) && missions && task.lost > 0 && run.pace.share() > task.lost as f32 {
+        over(false, &format!("потеряно {:.0} % урона, можно было {} %", run.pace.share(), task.lost))
     } else if whole == Some(true) && missions {
         over(true, "")
     } else if whole == Some(false) {
-        over(false, "время вышло")
+        over(false, run.whole.why(&task.goals))
     } else {
         None
     };
@@ -1009,6 +1214,13 @@ fn watch(engine: &mut Engine, at: u32) {
                 commands.push(Command::Behave { player: task.you, how: format!("stand; cast {} 0.5 100 12 {button}; fresh 0", one[0]) });
             }
         }
+        // the same, but he steps out of what flies at him on the way
+        if model_of(&attempt.plain, attempt.file.as_ref()).as_deref() == Some("zone dodge") {
+            if let Some([x, y, _]) = zones(task, run).first().copied().filter(|[x, y, _]| engine.lessons.tasks.model_at.is_none_or(|(was, _)| was != [*x, *y])) {
+                engine.lessons.tasks.model_at = Some(([x, y], at));
+                commands.push(Command::Behave { player: task.you, how: format!("wander {x} {y} 1; dodge 100 1") });
+            }
+        }
         let is_said = |to: [f32; 2]| engine.lessons.tasks.model_at.is_some_and(|(was, when)| was == to && at < when + 32);
         if let (Some((to, attack)), Some(you)) = (to.filter(|to| !is_said(to.0)), you) {
             engine.lessons.tasks.model_at = Some((to, at));
@@ -1045,12 +1257,15 @@ impl Sight for Eyes<'_> {
     fn begins(&self, goals: &[Goal]) -> Part {
         Part::new(goals, &[], self.at)
     }
+    fn why(&self, goals: &[Goal], part: &Part) -> String {
+        part.why(goals).to_owned()
+    }
 }
 type Seen = hots_play::play::surface::look::Unit;
 /// Whose unit has to be there for it.
 fn about(does: &Does) -> Option<u8> {
     match does {
-        Does::Vitals { player, .. } | Does::Go { player, .. } | Does::Animate { player, .. } => Some(*player),
+        Does::Vitals { player, .. } | Does::Go { player, .. } | Does::Animate { player, .. } | Does::Effect { player, .. } | Does::Cooldown { player, .. } | Does::Charges { player, .. } => Some(*player),
         _ => None,
     }
 }
@@ -1058,14 +1273,20 @@ fn off_the_mount(unit: u32) -> Command {
     Command::Buff { unit, name: "Mounted".to_owned(), by: 0, count: 0, lasts: 0.0 }
 }
 fn act(does: &Does, task: &Scenario, at: u32, run: &mut Run, heroes: &[Option<Seen>; 11], commands: &mut Vec<Command>) {
-    let (you, unit) = (task.you, |player: u8| heroes[usize::from(player)]);
+    let (you, left) = (task.you, run.left);
+    let unit = |player: u8| heroes[usize::from(player)].filter(|hero| hero.tag != left[usize::from(player)]);
     let mark = |player: u8, name: &str, on: bool| Command::Mark { player, name: name.to_owned(), on };
     if about(does).is_some_and(|player| unit(player).is_none()) {
         return run.late.push((does.clone(), at + 3 * LOOPS as u32));
     }
+    let mut somewhere = |to: &[f32; 2], spread: f32| {
+        run.rolls += 1;
+        chance::beside(*to, spread, run.dice, run.rolls.wrapping_mul(0x9e37_79b1) ^ at)
+    };
     match does {
         Does::Say { text, seconds } => run.says = Some((text.clone(), at + (seconds.max(1.0) * LOOPS) as u32)),
-        Does::Units { kind, player, count, at: to, attack } => {
+        Does::Units { kind, player, count, at: to, attack, spread } => {
+            let to = somewhere(to, *spread);
             run.made_at = at;
             for k in 0..(*count).min(MOST_UNITS) {
                 // rows of five about the place
@@ -1085,34 +1306,56 @@ fn act(does: &Does, task: &Scenario, at: u32, run: &mut Run, heroes: &[Option<Se
         Does::Ai { player, .. } | Does::Hunt { player, .. } if *player == you => {}
         Does::Ai { player, on, difficulty } => commands.extend([mark(*player, HUNTERS, false), Command::Ai { player: *player, on: *on, difficulty: *difficulty }]),
         Does::Hunt { player, prey, difficulty } => commands.extend([Command::Ai { player: *player, on: true, difficulty: *difficulty }, mark(*prey, PREY, true), mark(*player, HUNTERS, true)]),
-        Does::Bring { player, to } => {
+        Does::Bring { player, to, spread } => {
+            let to = somewhere(to, *spread);
             // looking at the pupil
             let facing = unit(you).map_or(270.0, |you| (you.at[1] - to[1]).atan2(you.at[0] - to[0]).to_degrees().rem_euclid(360.0));
             match unit(*player) {
-                Some(hero) => commands.extend([Command::Refresh { player: *player }, Command::Move { unit: hero.tag, at: *to, facing }]),
-                // he has died: he comes anew, as the placement has him
-                None => {
+                Some(hero) if run.usual[usize::from(*player)].is_none_or(|kind| kind == u32::from(hero.kind)) => commands.extend([
+                    // what he holds he lets go
+                    Command::Order { units: vec![hero.tag], ability: "stop".to_owned(), index: 0, target: Target::None, queued: false },
+                    Command::Refresh { player: *player },
+                    Command::Move { unit: hero.tag, at: to, facing },
+                ]),
+                // he has died, or is not himself: he comes anew, as the placement has him
+                other => {
+                    run.left[usize::from(*player)] = other.map_or(0, |hero| hero.tag);
                     if super::trainings::is_the_arena(&task.ground) {
                         run.afoot.push((*player, at + 2 * LOOPS as u32));
                     }
                     commands.extend(task.place.iter().filter_map(|line| hots_play::play::live::read(line).ok()).find_map(|line| match line {
-                    Command::Hero { player: one, hero, level, talents, .. } if one == *player => Some(Command::Hero { player: one, hero, at: *to, level, talents }),
+                    Command::Hero { player: one, hero, level, talents, .. } if one == *player => Some(Command::Hero { player: one, hero, at: to, level, talents }),
                     _ => None,
                 }))
                 }
             }
         }
-        Does::Go { player, to, attack } => {
+        Does::Go { player, to, attack, spread } => {
+            let to = somewhere(to, *spread);
             if let Some(hero) = unit(*player) {
-                commands.push(Command::Order { units: vec![hero.tag], ability: if *attack { "attack".to_owned() } else { String::new() }, index: 0, target: Target::Point(*to), queued: false });
+                commands.push(Command::Order { units: vec![hero.tag], ability: if *attack { "attack".to_owned() } else { String::new() }, index: 0, target: Target::Point(to), queued: false });
             }
         }
         Does::Animate { player, name } => commands.extend(unit(*player).map(|hero| Command::Animate { unit: hero.tag, name: name.clone() })),
+        // his part of a combo: the model does it, the pupil is only watched
+        Does::Behave { player, habit } if *player == you && habit.judge.is_some() => {
+            run.played = wombo::Played::default();
+            let how = if run.model { super::habit::Habit { judge: None, ..habit.clone() } } else { habit.clone() };
+            commands.push(Command::Behave { player: you, how: how.line() });
+        }
         Does::Behave { player, .. } | Does::Free { player } if *player == you => {}
         Does::Behave { player, habit } => commands.extend([mark(*player, HUNTERS, false), Command::Behave { player: *player, how: habit.line() }]),
         Does::Free { player } => commands.push(Command::Behave { player: *player, how: String::new() }),
         Does::Away { kind } => run.away.push(kind.clone()),
         Does::Level { player, level } => commands.push(Command::Level { player: *player, level: (*level).clamp(1, 30) }),
+        Does::Effect { player, name, how, by, seconds } => commands.extend(unit(*player).map(|hero| match how {
+            How::Put => Command::Buff { unit: hero.tag, name: name.clone(), by: *by, count: 1, lasts: *seconds },
+            How::Take => Command::Buff { unit: hero.tag, name: name.clone(), by: 0, count: 0, lasts: 0.0 },
+            How::Strike => Command::Strike { unit: hero.tag, effect: name.clone(), by: *by },
+        })),
+        Does::Cooldown { player, slot, seconds } => commands.push(Command::Slot { player: *player, slot: slot.clone(), left: seconds.max(0.0), charges: -1 }),
+        Does::Charges { player, slot, left } => commands.push(Command::Slot { player: *player, slot: slot.clone(), left: -1.0, charges: i32::from(*left) }),
+        Does::Talent { player, talent, on } => commands.push(Command::Talent { player: *player, talent: talent.clone(), on: *on }),
         Does::Speed { speed } => commands.push(Command::Speed(f64::from(speed.clamp(0.25, 8.0)))),
     }
 }
@@ -1191,6 +1434,14 @@ pub fn goal_words(goal: &Goal, seconds: u32, name: impl Fn(u8) -> String) -> Str
         Goal::Land { player, count } => format!("Попасть способностями в героя {}: {count}", name(*player)),
         Goal::Stay { player, seconds, .. } => format!("Быть рядом с героем {} {seconds:.0} с", name(*player)),
         Goal::Hold { seconds, .. } => format!("Простоять в зоне {seconds:.0} с"),
+        Goal::Deal { player: 0, amount } => format!("Нанести героям врага {amount:.0} урона"),
+        Goal::Deal { player, amount } => format!("Нанести {amount:.0} урона: {}", name(*player)),
+        Goal::Heal { player: 0, amount } => format!("Вылечить своих на {amount:.0}"),
+        Goal::Heal { player, amount } => format!("Вылечить на {amount:.0}: {}", name(*player)),
+        Goal::Spare { player: 0, amount } => format!("Получить от героев не больше {amount:.0} урона"),
+        Goal::Spare { player, amount } => format!("Получить не больше {amount:.0} урона: {}", name(*player)),
+        Goal::Combo { count: 1 } => "Сыграть свою роль вовремя".to_owned(),
+        Goal::Combo { count } => format!("Сыграть свою роль вовремя, раз: {count}"),
     }
 }
 /// How well it was done and the word for it, when the scenario asks for quickness; else done is done.
@@ -1212,7 +1463,7 @@ pub fn mission_title(task: &Scenario, k: usize) -> String {
 fn awaited(when: &When, name: impl Fn(u8) -> String) -> Option<String> {
     Some(match when {
         When::Time { seconds } if *seconds <= 0.0 => return None,
-        When::Time { .. } => "Приготовьтесь".to_owned(),
+        When::Time { .. } | When::Between { .. } => "Приготовьтесь".to_owned(),
         When::Key { combo } => format!("Нажмите {}", engine_keys::label_of_combo(combo)),
         When::Enter { .. } => "Войдите в отмеченную зону".to_owned(),
         When::Death { player } => format!("Должен погибнуть: {}", name(*player)),
@@ -1227,6 +1478,7 @@ fn awaited(when: &When, name: impl Fn(u8) -> String) -> Option<String> {
 fn goal_line(ui: &mut egui::Ui, goal: &Goal, seconds: u32, won: bool, part: Option<(&Part, u32, u8)>, name: impl Fn(u8) -> String, k: usize) {
     let p = kit::pal(ui);
     let done = won || part.is_some_and(|(part, ..)| part.reached.get(k).copied().unwrap_or(false));
+    let so_much = |so_far: f32, amount: f32| (format!("{so_far:.0} из {amount:.0}"), so_far / amount.max(1.0));
     // how much of it is there: words, and a share
     let far = part.filter(|_| !done).and_then(|(part, loops, you)| match goal {
         Goal::Hold { seconds, .. } => Some((format!("{:.1} из {seconds:.0} с", part.held[k] as f32 / LOOPS), part.held[k] as f32 / LOOPS / seconds.max(0.1))),
@@ -1234,6 +1486,10 @@ fn goal_line(ui: &mut egui::Ui, goal: &Goal, seconds: u32, won: bool, part: Opti
         Goal::Stay { seconds, .. } => Some((format!("{:.1} из {seconds:.0} с", part.held[k] as f32 / LOOPS), part.held[k] as f32 / LOOPS / seconds.max(0.1))),
         Goal::Dodge { player, count } => { let so_far = Part::of(&part.missed, *player); Some((format!("{so_far} из {count}"), so_far as f32 / (*count).max(1) as f32)) }
         Goal::Land { player, count } => { let so_far = Part::of(&part.landed, *player); Some((format!("{so_far} из {count}"), so_far as f32 / (*count).max(1) as f32)) }
+        Goal::Deal { player, amount } => Some(so_much(Part::sum(&part.dealt, *player), *amount)),
+        Goal::Heal { player, amount } => Some(so_much(Part::sum(&part.healed, *player), *amount)),
+        Goal::Spare { player, amount } => Some(so_much(Part::sum(&part.taken, *player), *amount)),
+        Goal::Combo { count } if *count > 1 => Some((format!("{} из {count}", part.combos), part.combos as f32 / *count as f32)),
         Goal::Slay { count } if *count > 1 => Some((format!("{} из {count}", part.slain(you)), part.slain(you) as f32 / f32::from(*count))),
         _ => None,
     });
@@ -1244,7 +1500,8 @@ fn goal_line(ui: &mut egui::Ui, goal: &Goal, seconds: u32, won: bool, part: Opti
         if let Some((words, share)) = far {
             let (bar, _) = ui.allocate_exact_size(Vec2::new(90.0, 6.0), egui::Sense::hover());
             ui.painter().rect_filled(bar, 3.0, p.stroke);
-            ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(bar.width() * share.clamp(0.0, 1.0), bar.height())), 3.0, p.accent);
+            let color = if matches!(goal, Goal::Spare { .. }) { p.danger } else { p.accent };
+            ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(bar.width() * share.clamp(0.0, 1.0), bar.height())), 3.0, color);
             ui.label(RichText::new(words).size(12.0).color(p.text_secondary));
         }
     });
@@ -1332,6 +1589,9 @@ pub fn in_the_picture(ui: &egui::Ui, engine: &mut Engine, whole: Rect, size: Vec
                 if task.hits > 0 {
                     within.push(format!("по вам попали {} из {}", Part::of(&run.whole.struck, 0), task.hits));
                 }
+                if task.lost > 0 {
+                    within.push(run.pace.words(task.lost));
+                }
                 for (player, percent) in &task.healthy {
                     within.push(format!("{}: не меньше {percent:.0} % здоровья", names[usize::from(*player)]));
                 }
@@ -1348,6 +1608,9 @@ pub fn in_the_picture(ui: &egui::Ui, engine: &mut Engine, whole: Rect, size: Vec
                 }
                 if !within.is_empty() {
                     ui.add(egui::Label::new(RichText::new(within.join(" · ")).size(12.5).color(p.text_secondary)).wrap());
+                }
+                if task.lost > 0 && run.pace.waits > 0 && matches!(phase, Phase::Over { .. }) {
+                    ui.add(egui::Label::new(RichText::new(run.pace.why()).size(12.5).color(p.text_secondary)).wrap());
                 }
                 if levels && matches!(phase, Phase::Ready | Phase::Over { .. }) {
                     ui.add_space(4.0);
@@ -1385,6 +1648,9 @@ pub fn in_the_picture(ui: &egui::Ui, engine: &mut Engine, whole: Rect, size: Vec
             away = if purpose == Purpose::Try { kit::button(ui, Some(icons::PENCIL_SIMPLE), "К правке", false).clicked() } else { kit::icon_button(ui, icons::X, false, true, "Закончить", None).clicked() };
         });
     });
+    if phase == Phase::Going && !task.beats.is_empty() {
+        wombo::beside(ui, whole, &task, &run.played, &names, at);
+    }
     let says_nothing = says.is_none();
     if let Some((text, _)) = says {
         banner(ui, whole, card.bottom() + 12.0, |ui| drop(ui.add(egui::Label::new(kit::semibold(text, 20.0).color(p.text)).wrap())));
@@ -1404,7 +1670,7 @@ pub fn in_the_picture(ui: &egui::Ui, engine: &mut Engine, whole: Rect, size: Vec
     } else if from_here {
         from_the_mission(engine);
     } else if anew {
-        again(engine, true);
+        once_more(engine);
     } else if away {
         leave(engine);
     }
@@ -1572,6 +1838,17 @@ pub fn automation(engine: &mut Engine, words: &[&str]) -> Result<(), String> {
             let level = level.parse::<usize>().ok().filter(|level| *level < 4).ok_or("0 to 3")?;
             start_training(engine, one, hero.first().unwrap_or(&one.heroes[0]), level);
         }
+        ["wombo", id, level, hero @ ..] => {
+            let one = Wombo::of(id).ok_or("no such combo")?;
+            let level = level.parse::<usize>().ok().filter(|level| *level < 4).ok_or("0 to 3")?;
+            let hero = hero.first().map_or_else(|| one.roster[0].hero.clone(), |hero| (*hero).to_owned());
+            if !one.roster.iter().any(|member| member.hero == hero) {
+                return Err(format!("{hero} has no part in it"));
+            }
+            start_wombo(engine, one, &hero, level);
+        }
+        // the combos as another file has them, to try them without a new build
+        ["wombos", file] => wombo::take(&std::fs::read_to_string(file).map_err(|why| why.to_string())?)?,
         ["level", level] => at_the_level(engine, level.parse::<usize>().ok().filter(|level| *level < 4).ok_or("0 to 3")?),
         ["model", "on"] => engine.lessons.tasks.model = true,
         ["model", "off"] => engine.lessons.tasks.model = false,
@@ -1581,7 +1858,7 @@ pub fn automation(engine: &mut Engine, words: &[&str]) -> Result<(), String> {
             in_turn(engine, Command::Behave { player: you, how: how.join(" ") });
         }
         ["key", combo] => engine_keys::press_of_a_scenario(combo),
-        ["again"] => again(engine, true),
+        ["again"] => once_more(engine),
         ["leave"] => leave(engine),
         _ => return Err("tasks keep|take|start|edit|try|build|tab|play|again|leave".to_owned()),
     }

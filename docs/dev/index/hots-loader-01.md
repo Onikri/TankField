@@ -244,7 +244,7 @@ Clean Rust loader for HotS Base98785 replays.
 
 ## [native/hots-loader/hsim/Cargo.toml](../../../native/hots-loader/hsim/Cargo.toml)
 
-Состав пакета, зависимости и параметры Cargo
+SPDX-License-Identifier: CPAL-1.0
 
 
 ## [native/hots-loader/hsim/src/hsim.rs](../../../native/hots-loader/hsim/src/hsim.rs)

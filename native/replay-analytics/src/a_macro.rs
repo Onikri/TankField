@@ -10,7 +10,7 @@ const M: Module = Module::Macro;
 pub fn tell(c: &Context, out: &mut Report) {
     objective_buildings(c,out);
     soak(c, out);
-    camps(c, out);
+    crate::camps::tell(c, out);
     idle(c, out);
     waves(c, out);
 }
@@ -46,35 +46,6 @@ fn soak(c: &Context, out: &mut Report) {
         out.moments.push(Moment { id: "missed_soak".into(), module: M, at: r.from, until: r.until, team: r.team + 1, players: r.keeper.into_iter().collect(), place: Some(r.place), title: format!("Не собран опыт: {}", rec.lanes[r.lane].name.to_lowercase()), detail: format!("Сфер: {}, опыта: {:.0}; {reason}.", r.n, r.xp), weight: r.xp, values: [("xp".to_owned(), round(r.xp)), ("globes".to_owned(), r.n as f64)].into() });
     }
 }
-fn camps(c: &Context, out: &mut Report) {
-    let (rec, game) = (c.rec, &c.rec.source.game);
-    let places: HashMap<i32, [f32; 2]> = game.named("JungleCampInit").map(|s| (s.number("CampID") as i32, s.place())).collect();
-    let taken: Vec<(Tick, u8, i32, String)> = game.named("JungleCampCapture").map(|s| (s.at, s.number("TeamID") as u8, s.number("CampID") as i32, s.text("CampType").to_owned())).collect();
-    // the mercenaries a side gets: of its own, born at a camp it took last
-    let mut whose: HashMap<u32, usize> = HashMap::new();
-    for u in game.units.iter().filter(|u| matches!(u.player, 11 | 12) && rec.source.catalog.units.get(&u.kind).is_some_and(|k| k.has("Merc"))) {
-        let from = taken.iter().enumerate().filter(|(_, t)| t.1 == u.player - 10 && t.0 <= u.at + 1).min_by(|a, b| {
-            let d = |t: &(Tick, u8, i32, String)| places.get(&t.2).map_or(f32::MAX, |p| far(*p, u.place));
-            d(a.1).total_cmp(&d(b.1)).then(b.1.0.cmp(&a.1.0))
-        });
-        if let Some((k, _)) = from { whose.insert(u.tag, k); }
-    }
-    let structures: HashSet<u32> = rec.structures.iter().map(|s| s.tag).collect();
-    let mut dealt = vec![0.0f64; taken.len()];
-    for d in rec.damage.iter().filter(|d| structures.contains(&d.victim)) { if let Some(k) = whose.get(&d.source) { dealt[*k] += d.amount as f64 } }
-    let mut leads: [Vec<f64>; 2] = Default::default();
-    for (k, (at, team, _, kind)) in taken.iter().enumerate() {
-        let next = c.objectives.iter().find(|o| o.0 > *at).map(|o| seconds(o.0 - at));
-        if let Some(n) = next { leads[*team as usize - 1].push(n) }
-        out.moments.push(Moment { id: "camp".into(), module: M, at: *at, until: *at, team: *team, place: places.get(&taken[k].2).copied(), title: format!("Взят лагерь: {}", camp(kind)), weight: dealt[k], players: Vec::new(),
-            detail: format!("Урон наёмников по строениям: {:.0}.{}", dealt[k], next.map_or(String::new(), |n| format!(" До события карты {:.0} с.", n))), values: [("structure_damage".to_owned(), round(dealt[k]))].into_iter().chain(next.map(|n| ("before_objective_s".to_owned(), round(n)))).collect() });
-    }
-    out.teams(M, Outline { id: "camps", title: "Взято лагерей", about: "Лагеря наёмников, взятые за матч.", unit: Unit::Count, better: Better::More, main: true }, |t| Some(taken.iter().filter(|k| k.1 == t + 1).count() as f64));
-    out.teams(M, Outline { id: "camp_damage", title: "Урон лагерей по строениям", about: "Сколько урона строениям врага нанесли наёмники взятых лагерей.", unit: Unit::Points, better: Better::More, main: false }, |t| Some(taken.iter().zip(&dealt).filter(|k| k.0.1 == t + 1).map(|k| k.1).sum()));
-    out.teams(M, Outline { id: "camp_lead", title: "Лагерь до события карты", about: "Обычное (медианное) время от захвата лагеря до ближайшего события карты.", unit: Unit::Seconds, better: Better::Neither, main: false }, |t| median(&leads[t as usize]));
-}
-fn camp(kind: &str) -> String { match kind { "Siege Camp" => "осадный".into(), "Bruiser Camp" => "силовой".into(), "Boss Camp" => "босс".into(), "Support Camp" => "поддержки".into(), "Doubloons Camp" => "дублоны".into(), other => other.to_lowercase() } }
-
 /// Everything a hero does that is worth something leaves a mark at a loop; a loop without one in the window around it gave nothing.
 fn idle(c: &Context, out: &mut Report) {
     let rec = c.rec;

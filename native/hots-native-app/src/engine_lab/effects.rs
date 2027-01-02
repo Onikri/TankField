@@ -6,7 +6,7 @@ use crate::ui;
 use std::time::{Duration, Instant};
 
 /// c_behaviorCategory... of the scripts' names, what they are called, and whether a filter stands in the first row.
-const CATEGORIES: [(&str, &str); 20] = [
+pub const CATEGORIES: [(&str, &str); 20] = [
     ("Stun", "Оглушение"), ("DebuffRoot", "Обездвиживание"), ("DebuffSilence", "Немота"), ("Slow", "Замедление"), ("DebuffBlind", "Ослепление"), ("Fear", "Страх"), ("Taunt", "Провокация"),
     ("Polymorph", "Превращение"), ("TimeStop", "Остановка времени"), ("DamageOverTime", "Периодический урон"), ("HealReduction", "Снижение лечения"), ("DebuffVulnerable", "Уязвимость"),
     ("Fast", "Ускорение"), ("Absorbing", "Щит"), ("Protected", "Защита"), ("BuffUnstoppable", "Неудержимость"), ("Invulnerable", "Неуязвимость"), ("BuffResistant", "Стойкость"),
@@ -18,19 +18,19 @@ const BUTTONS: u32 = 16; // c_gameCatalogButton
 const AT_ONCE: u32 = 60;
 
 #[derive(Clone, Debug)]
-struct One {
-    name: String,
+pub struct One {
+    pub name: String,
     /// In the game's language; empty: no button of that name.
-    called: String,
+    pub called: String,
     icon: String,
     /// Seconds, 0: no end.
-    lasts: f32,
+    pub lasts: f32,
     /// By the numbers of `CATEGORIES`.
-    kinds: Vec<usize>,
+    pub kinds: Vec<usize>,
 }
-struct Lists {
-    behaviors: Vec<One>,
-    effects: Vec<One>,
+pub struct Lists {
+    pub behaviors: Vec<One>,
+    pub effects: Vec<One>,
 }
 #[derive(Clone, Debug)]
 struct Upon {
@@ -122,10 +122,8 @@ fn read(shared: &hots_play::play::surface::Shared) -> Option<Lists> {
     Some(Lists { behaviors, effects })
 }
 
-pub fn poll(engine: &mut Engine) {
-    if engine.lab.page != Page::Effects {
-        return;
-    }
+/// The lists, for whoever needs them; None: they are being read.
+pub fn lists(engine: &mut Engine) -> Option<Arc<Lists>> {
     if engine.lab.effects.lists.is_none() && engine.is_ready() {
         match &engine.lab.effects.to_come {
             None => engine.lab.effects.to_come = Some(engine_ui::in_the_background(engine, read)),
@@ -139,6 +137,13 @@ pub fn poll(engine: &mut Engine) {
             },
         }
     }
+    engine.lab.effects.lists.clone()
+}
+pub fn poll(engine: &mut Engine) {
+    if engine.lab.page != Page::Effects {
+        return;
+    }
+    lists(engine);
     let there = there(engine);
     if !there.contains(&engine.lab.effects.on) {
         engine.lab.effects.on = Some(engine.tactics.player).filter(|player| there.contains(player)).or(there.first().copied()).unwrap_or(0);

@@ -1,5 +1,6 @@
 //! replay-analyze FILE [--out report.json] [--tables] [--only macro,fights] : the report of a match. FILE is a replay (.StormReplay: the engine
 //!   computes it once, minutes, without picture or sound; the streams stay in .codex-local/replay-analytics) or a computed stream (.hsim).
+//!   --map "Cursed Hollow" : the stream is of a match nobody recorded (the computer played it), on that map.
 //! replay-analyze zones FILE --at 5:30 : where every ability that can be used reaches at that time.
 //! replay-analyze holo FILE [--out FILE] : the fights in words; the file is what the client shows over the match.
 //! replay-analyze rounds FILE --at LOOP --ai 1,2,6,7 : the fight from there again and again, those heroes led by the AI.
@@ -53,7 +54,8 @@ fn files(path: &Path, args: &[String]) -> Result<Files> {
 }
 fn report(args: &[String]) -> Result<()> {
     let path = PathBuf::from(&args[0]);
-    let source = Source::open(files(&path, args)?)?;
+    // a match the computer's heroes played has no replay, only its map
+    let source = match option(args, "--map") { Some(map) => lived::without_replay(path.clone(), &map)?, None => Source::open(files(&path, args)?)? };
     let begun = Instant::now();
     let mut pipeline = AnalyticsPipeline::new(&source);
     if let Some(only) = option(args, "--only") {

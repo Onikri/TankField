@@ -1,0 +1,490 @@
+# The combos of wombo.rs: what the words mean is told there.
+
+[genji_bomb] Клинок дракона под бомбой
+text Гэндзи влетает в толпу с Клинком дракона, Световой бомбой и Божественным щитом.
+tip Щит даёт Гэндзи несколько секунд неуязвимости. Бомбу вешайте до рывка, щит сразу после него.
+source https://us.forums.blizzard.com/en/heroes/t/25166 | Гэндзи со Световой бомбой в списке командных комбинаций
+source https://www.icy-veins.com/heroes/uther-build-guide | Божественный щит на героя, который врывается первым
+added E.T.C. держит тех, кто остался жив
+life 60 70 76 82
+long 50
+hero Genji 4:1 -7 0
+hero Anduin 4:2 -10 2
+hero Uther 4:1 -9 -2
+hero L90ETC 4:1 -6 3
+beat Genji near10 Heroic | Клинок дракона в руки
+beat Anduin after:Genji.Heroic near6@Genji Heroic@Genji | Световая бомба на Гэндзи
+beat Genji after:Anduin.Heroic near7 Ability3 | Рывок в толпу с бомбой
+beat Uther after:Genji.Ability3 near6@Genji Heroic@Genji | Божественный щит на Гэндзи
+beat Genji after:Uther.Heroic Heroic wait0.5 Heroic | Рубите клинком
+beat L90ETC after:Genji.Ability3 near5 Ability1 wait0.5 Ability2 | Выкат и Вынос мозга: не дать уйти
+
+[sword_bomb] Падающий меч со Световой бомбой
+text Джоанна падает с неба в середину врагов, а на ней тикает бомба.
+tip Бомба взрывается через полторы секунды. Повесьте её, пока Джоанна ещё на земле.
+source https://us.forums.blizzard.com/en/heroes/t/25166 | Джоанна и Андуин: Падающий меч со Световой бомбой
+source https://us.forums.blizzard.com/en/heroes/t/39633 | Световая бомба на героя, который прыгает в толпу
+added Кель'тас и Джайна добивают подброшенных
+hero Crusader 4:1 -6 0
+hero Anduin 4:2 -9 1.5
+hero Kaelthas 4:1 -9 -2
+hero Jaina 4:1 -8 3.5
+beat Crusader near9 Heroic@most | Падающий меч в середину врагов
+beat Anduin after:Crusader.Heroic near6@Crusader Heroic@Crusader | Световая бомба на Джоанну
+beat Jaina after:Crusader.Heroic wait0.8 near8 Heroic@most | Кольцо льда под место падения
+beat Kaelthas after:Anduin.Heroic wait0.8 near8 Ability1@most wait0.3 Ability3 | Огненный столб и Искажение гравитации
+beat Crusader after:Anduin.Heroic wait1.5 Ability1 | Кара: стянуть выживших
+
+[gorge_bomb] Бомба в животе
+text Стежок глотает врага, D.Va бросает мех, а Световая бомба взрывается ровно тогда, когда Стежок его выплёвывает.
+tip Проглот длится четыре секунды, бомба тикает полторы. Вешайте её на Стежка через две с половиной секунды после глотка.
+source https://us.forums.blizzard.com/en/heroes/t/39633 | Проглот и самоуничтожение меха D.Va
+source https://us.forums.blizzard.com/en/heroes/t/13667 | Что дружит с Проглотом Стежка
+added Бомбу на Стежка предложил пользователь программы; Кель'тас сжигает выплюнутого
+hero Stitches 4:2 -5 0
+hero Anduin 4:2 -9 2
+hero DVa 4:1 -7 -2
+hero Kaelthas 4:2 -10 -1
+beat Stitches near2 Heroic@unit | Проглотите врага
+beat DVa after:Stitches.Heroic near4 Ability3 | Самоуничтожение меха среди врагов
+beat Anduin after:Stitches.Heroic wait2.4 near6@Stitches Heroic@Stitches | Световая бомба на Стежка: взорвётся, когда он выплюнет
+beat Kaelthas after:Anduin.Heroic wait0.6 near9 Ability1@most wait0.3 Ability3 | Огненный столб туда, где он выплюнет
+
+[alarak_bomb] Смертельный рывок с бомбой
+text Аларак копит рывок и пролетает сквозь врагов с бомбой на плечах.
+tip Рывок копится полторы секунды, и ровно столько же тикает бомба. Вешайте её, как только Аларак начал копить.
+source https://us.forums.blizzard.com/en/heroes/t/25166 | Световая бомба на героя, который влетает первым
+added Пару Аларак и Андуин предложил пользователь программы; Тиранда и Кель'тас добивают
+hero Alarak 4:1 -6 0
+hero Anduin 4:2 -9 1.5
+hero Tyrande 4:2 -9 -2
+hero Kaelthas 4:1 -11 0
+beat Alarak near8 Heroic@most | Начните копить Смертельный рывок
+beat Anduin after:Alarak.Heroic near6@Alarak Heroic@Alarak | Световая бомба на Аларака
+beat Tyrande after:Anduin.Heroic wait0.8 near10 Ability3@most | Лунная вспышка: оглушить
+beat Alarak after:Anduin.Heroic wait1.2 near6 Ability2 wait0.3 Ability1 | Телекинез и молчание
+beat Kaelthas after:Alarak.Ability2 near8 Ability1@most wait0.3 Ability3 | Огненный столб по стянутым
+
+[sonya_bomb] «Омаэ ва моу шиндэйру»
+text Правосудие Тираэля, прыжок Сони с бомбой и кулак Рагнароса падают в одну точку.
+tip Каждое оглушение короче двух секунд. Начинайте своё, когда чужое ещё держит.
+source https://us.forums.blizzard.com/en/heroes/t/25166 | Тираэль, Соня и Рагнарос: три героические способности в одну точку
+added Световую бомбу на Соню предложил пользователь программы
+hero Tyrael 4:1 -6 1.5
+hero Anduin 4:2 -10 0
+hero Barbarian 4:1 -7 -1.5
+hero Ragnaros 4:1 -11 2.5
+beat Tyrael near10 Heroic@unit | Правосудие: оглушить первого
+beat Anduin after:Tyrael.Heroic near6@Barbarian Heroic@Barbarian | Световая бомба на Соню
+beat Barbarian after:Anduin.Heroic near9 Heroic@most | Прыжок в толпу
+beat Ragnaros after:Barbarian.Heroic near13 Heroic@most | Удар Сульфураса под ноги оглушённым
+
+[tyrael_bomb] Правосудие с бомбой
+text Тираэль летит Правосудием со Световой бомбой, за ним драконы Хандзо и удар Фалстада.
+tip Дракону Хандзо нужна секунда с половиной, чтобы вылететь. Пускайте его вместе с Тираэлем.
+source https://us.forums.blizzard.com/en/heroes/t/39633 | Тираэль и Световая бомба; Фалстад и Хандзо в одном залпе
+hero Tyrael 4:1 -6 0
+hero Anduin 4:2 -9 1.5
+hero Hanzo 4:1 -11 -1
+hero Falstad 4:1 -9 -3
+beat Anduin near6@Tyrael Heroic@Tyrael | Световая бомба на Тираэля
+beat Tyrael after:Anduin.Heroic near10 Heroic@unit | Правосудие в толпу
+beat Hanzo after:Tyrael.Heroic near13 Heroic@most | Драконий удар сквозь всех
+beat Falstad after:Tyrael.Heroic wait0.8 near8 Heroic@most | Удар по всей линии
+
+[uther_storm] Божественная буря с бомбой
+text Утер вносит Световую бомбу и оглушает всех вокруг себя Божественной бурей.
+tip Буря держит врагов, пока бомба не взорвётся. Жмите её в середине толпы, а не на краю.
+source https://us.forums.blizzard.com/en/heroes/t/39633 | Божественная буря и Световая бомба
+added Джайна и Кель'тас накрывают оглушённых
+hero Uther 4:2 -5 0
+hero Anduin 4:2 -8 1.5
+hero Jaina 4:1 -9 -2
+hero Kaelthas 4:1 -10 2.5
+beat Uther near2 Heroic | Божественная буря в толпе
+beat Anduin after:Uther.Heroic near6@Uther Heroic@Uther | Световая бомба на Утера
+beat Jaina after:Uther.Heroic near8 Heroic@most wait0.5 Ability2@most | Кольцо льда и Снежная буря
+beat Kaelthas after:Uther.Heroic wait0.4 near8 Ability1@most wait0.3 Ability3 | Огненный столб и Искажение гравитации
+
+[nether] Чо'Галл: Пустота с бомбой
+text Чо стягивает всех к себе, Галл раскручивает Пустоту, Андуин вешает бомбу на двухголового.
+tip Подъём земли стягивает врагов к Чо. Пустоту раскручивайте сразу же, пока их не раскидало.
+source https://us.forums.blizzard.com/en/heroes/t/25166 | Чо'Галл: Подъём земли, Извращённая пустота и Световая бомба
+source https://us.forums.blizzard.com/en/heroes/t/12346 | Состав с Чо'Галлом, Трейсер и Моралес на уровне Мастера
+hero Cho 4:2 -5 0
+hero Gall 4:2 -5 0
+hero Anduin 4:2 -9 1.5
+hero Tracer 4:1 -8 -3
+beat Cho near4 Heroic@most | Стянуть врагов к себе
+beat Gall after:Cho.Heroic Heroic | Раскрутить Пустоту
+beat Anduin after:Cho.Heroic near6@Cho Heroic@Cho | Световая бомба на Чо
+beat Tracer after:Cho.Heroic near4 Heroic@unit | Импульсная бомба в того, кого стянули
+
+[mosh] Священная корова
+text E.T.C. держит толпу Мошпитом под Божественным щитом, а Феникс и Кель'тас сжигают её.
+tip Мошпит легко сбить. Щит Утера нужен в первую же секунду.
+source https://us.forums.blizzard.com/en/heroes/t/25166 | Утер и E.T.C.: Мошпит под Божественным щитом
+source https://us.forums.blizzard.com/en/heroes/t/19280 | Мошпит и героические способности союзников
+source https://us.forums.blizzard.com/en/heroes/t/39633 | Феникс: Раскалыватель планет по Мошпиту
+hero L90ETC 4:1 -5 0
+hero Uther 4:1 -8 1.5
+hero Fenix 4:2 -10 -1
+hero Kaelthas 4:2 -10 3
+beat L90ETC near5 Ability1 | Выкат в толпу
+beat L90ETC wait0.4 near2 Heroic | Мошпит
+beat Uther after:L90ETC.Heroic near6@L90ETC Heroic@L90ETC | Божественный щит на E.T.C.
+beat Fenix after:L90ETC.Heroic near12 Heroic@most | Раскалыватель планет через всю толпу
+beat Kaelthas after:L90ETC.Heroic near12 Heroic@unit | Огненная глыба
+
+[jega] J.E.G.A.
+text Четыре героические способности в одну кучу: Мошпит, Кольцо льда, Гравибомба и Очищающее пламя.
+tip Гравибомба летит две с половиной секунды. Бросайте её, пока E.T.C. ещё поёт.
+source https://us.forums.blizzard.com/en/heroes/t/1607 | Джайна, E.T.C., Газлоу и Алекстраза: комбинация J.E.G.A.
+hero L90ETC 4:1 -5 0
+hero Jaina 4:1 -8 2
+hero Tinker 4:2 -8 -2
+hero Alexstrasza 4:2 -10 0
+beat L90ETC near5 Ability1 wait0.4 near2 Heroic | Выкат и Мошпит
+beat Tinker after:L90ETC.Heroic near7 Heroic@most | Гравибомба в середину
+beat Jaina after:L90ETC.Heroic near8 Heroic@most | Кольцо льда вокруг E.T.C.
+beat Alexstrasza after:L90ETC.Heroic near9 Heroic@most | Очищающее пламя сверху
+
+[mosh_poly] Мошпит и чума превращений
+text Полиморф Медива прыгает с врага на врага, пока их держит Мошпит.
+tip Бомба полиморфа перескакивает на тех, кто стоит рядом. Чем плотнее толпа, тем лучше.
+source https://us.forums.blizzard.com/en/heroes/t/1607 | E.T.C. и Медив: Мошпит с Бомбой полиморфа
+added Кель'тас и Феникс дают урон
+hero L90ETC 4:1 -5 0
+hero Medivh 4:1 -8 2
+hero Kaelthas 4:1 -9 -2
+hero Fenix 4:1 -10 1
+beat L90ETC near5 Ability1 wait0.4 near2 Heroic | Выкат и Мошпит
+beat Medivh after:L90ETC.Heroic wait2 near6 Heroic@unit | Бомба полиморфа под конец Мошпита
+beat Kaelthas after:L90ETC.Heroic near8 Ability1@most wait0.3 Ability2@unit | Огненный столб и Живая бомба
+beat Fenix after:L90ETC.Heroic near8 Heroic@most | Залп фазовых снарядов
+
+[graviton] Гравитонный импульс и саранча
+text Заря стягивает всех в точку, Ануб'арак, Джайна и Кель'тас стирают эту точку.
+tip Импульс держит две с половиной секунды. Рывок Ануб'арака оставьте на самый конец.
+source https://us.forums.blizzard.com/en/heroes/t/1607 | Заря, Ануб'арак и Джайна: импульс, оглушения и холод
+added Кель'тас для урона по площади
+hero Zarya 4:1 -6 0
+hero Anubarak 4:1 -6 2.5
+hero Jaina 4:1 -9 -2
+hero Kaelthas 4:1 -10 1
+beat Zarya near9 Heroic@most | Гравитонный импульс в середину
+beat Jaina after:Zarya.Heroic wait0.5 near8 Heroic@most wait0.3 Ability2@most | Кольцо льда и Снежная буря
+beat Kaelthas after:Zarya.Heroic wait0.5 near8 Ability1@most | Огненный столб
+beat Anubarak after:Zarya.Heroic wait1.2 near6 Ability3@most wait1 Heroic | Подземный рывок и Рой саранчи
+
+[graviton_rites] Импульс и Последний обряд
+text Заря собирает врагов, Леорик запирает их, Диабло ломает строй, Малтаэль подписывает приговор.
+tip Последний обряд тем сильнее, чем меньше здоровья у цели. Не тратьте его первым.
+source https://us.forums.blizzard.com/en/heroes/t/1607 | Заря, Диабло, Малтаэль и Леорик: импульс, гробница и смертельный приговор
+life 90 95 100 100
+hero Zarya 4:1 -6 0
+hero Leoric 4:1 -7 2
+hero Diablo 4:1 -6 -2
+hero Malthael 4:2 -9 0
+beat Zarya near9 Heroic@most | Гравитонный импульс
+beat Leoric after:Zarya.Heroic near6 Heroic@most | Гробница вокруг стянутых
+beat Diablo after:Leoric.Heroic near3 Heroic | Апокалипсис под ноги всем
+beat Malthael after:Leoric.Heroic wait0.7 near4 Heroic@unit | Последний обряд слабейшему
+
+[overwatch] Граната, бомба и драконы
+text Классика из Overwatch: Заря стягивает, D.Va взрывает мех, Гэндзи и Хандзо заканчивают.
+tip Мех взрывается через четыре секунды, импульс держит меньше трёх. Бросайте мех раньше Зари.
+source https://us.forums.blizzard.com/en/heroes/t/35202 | Заря и D.Va: Гравитонный импульс под самоуничтожение меха
+added Гэндзи и Хандзо: та же четвёрка, что и в Overwatch
+hero Zarya 4:1 -6 0
+hero DVa 4:1 -5 -2
+hero Genji 4:2 -7 2
+hero Hanzo 4:1 -11 0
+beat DVa near4 Ability3 | Самоуничтожение меха
+beat Zarya after:DVa.Ability3 wait1.5 near9 Heroic@most | Гравитонный импульс: удержать у меха
+beat Hanzo after:Zarya.Heroic near13 Heroic@most | Драконий удар
+beat Genji after:Zarya.Heroic near7 Heroic@most | Икс-удар по стянутым
+
+[cage_silence] Клетка и тишина
+text Майев запирает врагов, Стуков лишает их голоса, Заря и Джайна не выпускают никого.
+tip Кто выходит из клетки, того бросает обратно в середину. Кладите лапу именно туда.
+source https://us.forums.blizzard.com/en/heroes/t/25166 | Майев, Стуков и Заря: клетка, молчание и импульс
+source https://us.forums.blizzard.com/en/heroes/t/13605 | Лучшие партнёры для клетки Майев: Джайна
+hero Maiev 4:2 -4 0
+hero Stukov 4:2 -8 2
+hero Zarya 4:1 -7 -2
+hero Jaina 4:1 -9 0
+beat Maiev near2 Heroic | Клетка в середине толпы
+beat Stukov after:Maiev.Heroic near9 Ability3@most | Хищная лапа: молчание в центре клетки
+beat Zarya after:Maiev.Heroic wait1.5 near9 Heroic@most | Гравитонный импульс
+beat Jaina after:Zarya.Heroic near8 Ability2@most wait0.3 Heroic@most | Снежная буря и Кольцо льда
+
+[cage_kings] Клетка для четверых
+text Из клетки Майев не уйти, а внутри уже Диабло, Каразим и Синдрагоса Артаса.
+tip Семисторонний удар бьёт тех, кто рядом. Заходите в клетку, а не стреляйте в неё.
+source https://us.forums.blizzard.com/en/heroes/t/13605 | Партнёры для Майев: Диабло, Каразим и Артас
+hero Maiev 4:2 -4 0
+hero Diablo 4:1 -6 2
+hero Monk 4:2 -6 -2
+hero Arthas 4:2 -8 0
+beat Maiev near2 Heroic | Клетка в середине толпы
+beat Arthas after:Maiev.Heroic near8 Heroic@most | Синдрагоса: заморозить всех
+beat Diablo after:Maiev.Heroic near4 Heroic | Апокалипсис
+beat Monk after:Diablo.Heroic near3 Heroic | Семисторонний удар
+
+[apocalypse] «Апокалипсис сегодня»
+text Темница Бездны останавливает время, и к её концу в ней уже лежат Апокалипсис и холод.
+tip В темнице никто не двигается и не получает урона. Ваш удар должен попасть ровно в её конец.
+source https://us.forums.blizzard.com/en/heroes/t/25166 | Зератул, Диабло и Джайна: темница, Апокалипсис и Кольцо льда
+added Кель'тас для урона
+hero Zeratul 4:2 -4 0
+hero Diablo 4:1 -7 2
+hero Jaina 4:1 -9 -2
+hero Kaelthas 4:1 -10 1
+beat Zeratul near5 Heroic@most | Темница Бездны
+beat Diablo after:Zeratul.Heroic wait1.6 near7 Heroic | Апокалипсис: сработает, когда темница спадёт
+beat Jaina after:Zeratul.Heroic wait1.6 near8 Heroic@most | Кольцо льда на ту же секунду
+beat Kaelthas after:Zeratul.Heroic wait2.2 near8 Ability1@most wait0.3 Ability3 | Огненный столб
+
+[prison_rocket] Ракета в темницу
+text Пока время стоит, Крысавчик летит на ракете, а Алекстраза поливает огнём.
+tip Ракета падает примерно через четыре секунды. Взлетайте сразу после Зератула.
+source https://us.forums.blizzard.com/en/heroes/t/1607 | Зератул, Крысавчик и Алекстраза: темница под ракету
+added Джайна держит тех, кто выжил
+hero Zeratul 4:2 -4 0
+hero Junkrat 4:2 -8 2
+hero Alexstrasza 4:2 -9 -2
+hero Jaina 4:1 -10 0
+beat Zeratul near5 Heroic@most | Темница Бездны
+beat Junkrat after:Zeratul.Heroic near9 Heroic@most | Верхом на ракету, целиться в темницу
+beat Alexstrasza after:Zeratul.Heroic wait1.2 near9 Heroic@most | Очищающее пламя
+beat Jaina after:Zeratul.Heroic wait1.8 near8 Heroic@most wait0.3 Ability2@most | Кольцо льда и Снежная буря
+
+[black_hole] Темница и Чёрная дыра
+text Темница Бездны, за ней Чёрная дыра Тассадара, за ней огонь Кель'таса.
+tip Чёрная дыра должна раскрыться в миг, когда темница спадёт. Раньше она никого не потянет.
+source https://us.forums.blizzard.com/en/heroes/t/36416 | Чёрная дыра Тассадара с Зератулом и Кель'тасом
+added Джайна четвёртой: урон по площади
+hero Zeratul 4:2 -4 0
+hero Tassadar 4:2 -9 1.5
+hero Kaelthas 4:1 -9 -2
+hero Jaina 4:1 -10 0
+beat Zeratul near5 Heroic@most | Темница Бездны
+beat Tassadar after:Zeratul.Heroic wait1.8 near9 Heroic@most | Чёрная дыра на конец темницы
+beat Kaelthas after:Tassadar.Heroic wait0.5 near8 Ability1@most wait0.3 Ability2@unit | Огненный столб в дыру
+beat Jaina after:Tassadar.Heroic wait0.5 near8 Ability2@most wait0.3 Heroic@most | Снежная буря и Кольцо льда
+
+[tomb] Гробница для драконов
+text Леорик запирает врагов в гробнице, и по ней проходят драконы Хандзо и луч Феникса.
+tip Гробница держит четыре секунды. Дракон летит вдоль неё, поэтому целиться надо в закрытый конец.
+source https://us.forums.blizzard.com/en/heroes/t/1607 | Леорик и Хандзо: Гробница под Драконий удар
+source https://us.forums.blizzard.com/en/heroes/t/39633 | Феникс: Раскалыватель планет по запертым
+source https://www.icy-veins.com/heroes/orphea-build-guide | Вечный пир по тем, кто не может уйти
+hero Leoric 4:1 -5 0
+hero Hanzo 4:1 -11 1
+hero Fenix 4:2 -10 -2
+hero Orphea 4:1 -8 2.5
+beat Leoric near6 Heroic@most | Гробница вокруг толпы
+beat Hanzo after:Leoric.Heroic near13 Heroic@most | Драконий удар вдоль гробницы
+beat Fenix after:Leoric.Heroic near12 Heroic@most | Раскалыватель планет
+beat Orphea after:Leoric.Heroic wait0.4 near9 Heroic@most | Вечный пир внутри гробницы
+
+[durance] Узилище Ненависти
+text Мефисто приковывает всех, Тассадар стягивает, Артанис жжёт с орбиты, Иллидан прилетает последним.
+tip Узилище держит две с половиной секунды. Чёрная дыра нужна ровно к его концу.
+source https://us.forums.blizzard.com/en/heroes/t/36416 | Чёрная дыра Тассадара с Артанисом и Мефисто
+source https://us.forums.blizzard.com/en/heroes/t/1607 | Иллидан: Охота по тем, кто уже скован
+hero Mephisto 4:2 -7 0
+hero Tassadar 4:2 -9 2
+hero Artanis 4:2 -7 -2
+hero Illidan 4:2 -11 0
+beat Mephisto near8 Heroic@most | Узилище Ненависти
+beat Tassadar after:Mephisto.Heroic wait1.5 near9 Heroic@most | Чёрная дыра, пока они скованы
+beat Artanis after:Mephisto.Heroic wait0.8 near12 Heroic@unit | Очищающий луч с орбиты
+beat Illidan after:Tassadar.Heroic near14 Heroic@unit | Охота: оглушить последнего
+
+[shaman] Сумасшедшая четвёрка
+text Гаррош бросает врагов в кучу, Утер оглушает, Тралл раскалывает землю, Каразим бьёт семь раз.
+tip Гаррош подбрасывает Землеломом. Буря Утера должна подхватить врагов до того, как они встанут.
+source https://us.forums.blizzard.com/en/heroes/t/39633 | Гаррош, Каразим, Утер и Тралл: убить раньше, чем отпустит оглушение
+hero Garrosh 4:1 -5 0
+hero Uther 4:2 -6 2
+hero Thrall 4:1 -8 -1
+hero Monk 4:2 -7 -3
+beat Garrosh near6 Ability1@most | Землелом: подтянуть и подбросить
+beat Uther after:Garrosh.Ability1 near2 Heroic | Божественная буря
+beat Thrall after:Uther.Heroic near6 Heroic@most | Раскол: сбить всех в одну сторону
+beat Monk after:Uther.Heroic near3 Heroic | Семисторонний удар
+
+[stunlock] Цепь оглушений
+text Ануб'арак, Тиранда, Керриган и Мурадин передают врага друг другу и не дают ему сделать и шага.
+tip Не спешите: ваше оглушение должно начаться, когда кончается чужое.
+source https://us.forums.blizzard.com/en/heroes/t/25166 | Ануб'арак, Тиранда и Керриган: оглушения одно за другим
+source https://us.forums.blizzard.com/en/heroes/t/12346 | Мурадин в составах на цепочке оглушений
+hero Anubarak 4:1 -5 0
+hero Tyrande 4:2 -9 2
+hero Kerrigan 4:1 -7 -1.5
+hero Muradin 4:1 -7 2.5
+beat Anubarak near7 Ability1 | Пронзание: подбросить линию
+beat Tyrande after:Anubarak.Ability1 near10 Ability3@most | Лунная вспышка вслед
+beat Muradin after:Tyrande.Ability3 wait0.5 near8 Ability1 | Грозовой молот
+beat Anubarak after:Muradin.Ability1 wait0.3 near7 Ability3@most | Подземный рывок
+beat Kerrigan after:Anubarak.Ability3 wait0.4 near5 Ability3 wait0.3 Ability2@unit wait0.2 Heroic | Хватка, клинки и Вихрь
+
+[dieblow] Dieblow
+text Газлоу и Диабло собирают врагов, Орфея и Нова расстреливают собранных, Утер прикрывает.
+tip Гравибомба бросает врагов в свою середину. Пир Орфеи кладите туда же.
+source https://us.forums.blizzard.com/en/heroes/t/12346 | Состав из Утера, Газлоу, Диабло, Орфеи и Новы
+hero Tinker 4:2 -7 0
+hero Diablo 4:1 -5 1.5
+hero Uther 4:1 -8 -2
+hero Orphea 4:1 -9 2
+hero Nova 4:2 -12 0
+beat Diablo near5 Ability1@unit wait0.3 Ability3@unit | Натиск Тени и Сверхсила
+beat Uther after:Diablo.Ability1 near6@Diablo Heroic@Diablo | Божественный щит на Диабло
+beat Tinker after:Diablo.Ability1 near7 Heroic@most | Гравибомба в толпу
+beat Orphea after:Tinker.Heroic wait0.8 near9 Heroic@most | Вечный пир в центр гравибомбы
+beat Nova after:Tinker.Heroic wait0.8 near12 Heroic@most | Точечный удар туда же
+
+[lamb] Агнец под Катаклизмом
+text Мясник сажает всех на цепь, и Смертокрыл проходит над ними огнём.
+tip Цепь держит тех, кто рядом со столбом. Катаклизм ведите вдоль толпы, а не поперёк.
+source https://us.forums.blizzard.com/en/heroes/t/28175 | Кто сочетается со Смертокрылом: Мясник и Агнец на заклание
+source https://us.forums.blizzard.com/en/heroes/t/19280 | Две героические способности вместе: полиморф и глыба
+hero Butcher 4:2 -5 0
+hero Deathwing 4:1 -9 2
+hero Medivh 4:1 -8 -2
+hero Kaelthas 4:2 -11 -0.5
+beat Butcher near5 Heroic@most | Агнец на заклание: посадить на цепь
+beat Medivh after:Butcher.Heroic wait0.6 near6 Heroic@unit | Бомба полиморфа
+beat Deathwing after:Butcher.Heroic near12 Heroic@most | Катаклизм над толпой
+beat Kaelthas after:Butcher.Heroic wait0.6 near12 Heroic@unit | Огненная глыба
+
+[leyline] Печать и бомба
+text Медив запирает толпу Печатью силовых линий, D.Va оставляет рядом мех, Диабло встречает проснувшихся.
+tip Печать держит три секунды, мех взрывается через четыре. Сначала мех, потом печать.
+source https://us.forums.blizzard.com/en/heroes/t/39633 | Медив, D.Va и Диабло: печать под самоуничтожение меха
+source https://www.icy-veins.com/heroes/medivh-build-guide | Печать силовых линий с ударами по площади
+added Джайна четвёртой: урон по площади
+hero Medivh 4:2 -8 1
+hero DVa 4:1 -5 -1
+hero Diablo 4:1 -6 2.5
+hero Jaina 4:1 -10 -1.5
+beat DVa near4 Ability3 | Самоуничтожение меха среди врагов
+beat Medivh after:DVa.Ability3 near9 Heroic@most | Печать силовых линий: остановить всех
+beat Diablo after:Medivh.Heroic wait1.5 near7 Heroic | Апокалипсис на конец печати
+beat Jaina after:Medivh.Heroic wait1.8 near8 Heroic@most wait0.3 Ability2@most | Кольцо льда и Снежная буря
+
+[maw] Пасть и падающий меч
+text Загара глотает толпу Пастью, Джоанна падает туда, где она раскроется, Тассадар стягивает всех обратно.
+tip Пасть держит четыре секунды, меч падает через две. Прыгайте на середине.
+source https://us.forums.blizzard.com/en/heroes/t/36416 | Чёрная дыра, Пасть пожирания и Падающий меч
+added Кель'тас четвёртым: урон по площади
+hero Zagara 4:1 -7 0
+hero Crusader 4:1 -6 2
+hero Tassadar 4:2 -9 -1.5
+hero Kaelthas 4:1 -10 1
+beat Zagara near8 Heroic@most | Пасть пожирания
+beat Crusader after:Zagara.Heroic wait1.6 near9 Heroic@most | Падающий меч: приземлиться, когда Пасть откроется
+beat Tassadar after:Zagara.Heroic wait3 near9 Heroic@most | Чёрная дыра на выплюнутых
+beat Kaelthas after:Tassadar.Heroic wait0.4 near8 Ability1@most wait0.3 Ability3 | Огненный столб в дыру
+
+[washing] Стиральная машина
+fun yes
+text Чэнь катит бочку по кругу, а Соня запрыгивает в неё вместе с врагами.
+tip Бочка катает всех, кого поймает. Катите её к своей команде.
+source https://us.forums.blizzard.com/en/heroes/t/1607 | Соня и Чэнь: «стиральная машина»
+source https://us.forums.blizzard.com/en/heroes/t/25166 | Прыжок Сони в Катящуюся бочку
+added Кель'тас и Джайна стирают тех, кого прикатили
+hero Chen 4:1 -5 0
+hero Barbarian 4:1 -7 2
+hero Kaelthas 4:1 -10 -1.5
+hero Jaina 4:1 -10 1.5
+beat Chen near5 Heroic@most | Катящаяся бочка в толпу
+beat Barbarian after:Chen.Heroic wait0.4 near9 Heroic@most | Прыжок на тех, кого катает Чэнь
+beat Kaelthas after:Barbarian.Heroic near8 Ability1@most wait0.3 Ability3 | Огненный столб
+beat Jaina after:Barbarian.Heroic near8 Heroic@most wait0.3 Ability2@most | Кольцо льда и Снежная буря
+
+[fish] Рыбий бог
+fun yes
+text Мурчаль под Нанобустом и Божественным щитом сажает осьминога на голову врагу, остальные трясут землю.
+tip Мурчаль погибает от одного чиха. Сначала усиление, потом осьминог.
+source https://us.forums.blizzard.com/en/heroes/t/12346 | Мурчаль, Ана, Тралл и E.T.C.: «рыбий бог»
+source https://us.forums.blizzard.com/en/heroes/t/19280 | Осьминог под Божественным щитом
+life 55 62 68 74
+long 50
+hero Murky 4:2 -7 0
+hero Ana 4:1 -10 1
+hero Thrall 4:2 -7 -2
+hero L90ETC 4:1 -6 2.5
+beat Ana near7@Murky Heroic@Murky | Нанобуст на Мурчаля
+beat Murky after:Ana.Heroic near5 Heroic@unit | Осьминог на врага
+beat Thrall after:Murky.Heroic near5 Heroic | Землетрясение
+beat L90ETC after:Murky.Heroic near5 Ability1 wait0.4 near2 Heroic | Выкат и Мошпит
+
+[wind] Ветер с трёх сторон
+fun yes
+text Стежок тащит врага, а Фалстад и Светик сдувают остальных, чтобы никто не помог.
+tip Крюк первым. Ветер до крюка унесёт и вашу цель.
+source https://us.forums.blizzard.com/en/heroes/t/25166 | Стежок, Фалстад и Светик: крюк и ветер
+added Медив четвёртым: полиморф по пойманному
+hero Stitches 4:2 -6 0
+hero Falstad 4:2 -8 2
+hero FaerieDragon 4:2 -8 -2
+hero Medivh 4:1 -10 0
+kills 1 1 1 1
+beat Stitches near11 Ability1 | Крюк: вытащить одного
+beat Falstad after:Stitches.Ability1 wait0.6 near10 Heroic@most | Могучий порыв: сдуть остальных
+beat FaerieDragon after:Falstad.Heroic wait0.5 near6 Heroic | Изумрудный ветер: не дать вернуться
+beat Medivh after:Stitches.Ability1 wait0.8 near6 Heroic@unit | Полиморф на пойманного
+beat Stitches after:Medivh.Heroic near2 Heroic@unit | Проглотите добычу
+
+[portal] Украденный обед
+fun yes
+text Медив открывает портал за спины врагов, Стежок выходит из него, глотает одного и уносит обратно.
+tip В портал входят правой кнопкой мыши. Он стоит недолго: вошли, проглотили, вышли.
+source https://us.forums.blizzard.com/en/heroes/t/25166 | Стежок, Медив, Лусио и Светик: кража через портал
+foes_at 7 0
+kills 1 1 1 1
+life 60 70 78 85
+long 50
+hero Stitches 4:2 -6 0
+hero Medivh 4:1 -6 2
+hero Lucio 4:1 -8 -2
+hero FaerieDragon 4:2 -9 1
+beat Medivh near13 Ability3@most | Портал к врагам
+beat Stitches after:Medivh.Ability3 use | Войти в портал
+beat Stitches near2 Heroic@unit | Проглотите того, кто ближе
+beat Stitches use | Назад через портал
+beat FaerieDragon after:Stitches.Heroic wait3.5 near7 Ability2@unit | Превратить выплюнутого в зверушку
+beat Lucio after:Stitches.Heroic wait3.5 near5 Ability1 | Звуковая волна по добыче
+
+[medivac] Голубой вертолёт
+fun yes
+text Моралес сажает всю команду в медэвак и высаживает её прямо на вражеский форт.
+tip Медэвак ждёт пассажиров десять секунд. Садитесь правой кнопкой мыши, не стойте рядом.
+source https://us.forums.blizzard.com/en/heroes/t/25166 | «Juice Pirates»: Моралес, Тираэль и те, кто быстро ломает строения
+source https://eu.forums.blizzard.com/en/heroes/t/2919 | Тактика с медэваком лейтенанта Моралес
+source https://www.icy-veins.com/heroes/lt-morales-build-guide | Кого возить медэваком
+foes Raynor Malfurion
+foes_at 13 0
+life 60 70 85 100
+unit TownCannonTowerL2Standalone 15 3.5
+unit TownTownHallL2 19 0
+destroy TownTownHallL2
+long 90
+hero Medic 4:2 -20 0
+hero Tyrael 4:2 -18 2
+hero Zagara 4:1 -18 -2
+hero Sylvanas 4:1 -20 3
+hero Raynor 4:1 -20 -3
+beat Medic Heroic@most | Вызвать медэвак к вражескому форту
+beat Zagara after:Medic.Heroic use | Сесть в медэвак
+beat Sylvanas after:Medic.Heroic use | Сесть в медэвак
+beat Raynor after:Medic.Heroic use | Сесть в медэвак
+beat Tyrael after:Medic.Heroic use | Сесть в медэвак
+beat Medic after:Tyrael.Heroic near5@Tyrael Ability1@Tyrael | Лечащий луч на Тираэля после высадки
+beat Tyrael near4 Heroic | Освящение: команда неуязвима, пока ломает форт
+beat Zagara near8 Ability1 wait0.3 Ability3@most | Вал гиблингов и десант
+beat Sylvanas near8 Ability1 | Губительный обстрел: строения рядом молчат
+beat Raynor near8 Heroic@most | Гиперион над фортом

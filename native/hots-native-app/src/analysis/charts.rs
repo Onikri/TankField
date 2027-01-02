@@ -13,7 +13,7 @@ fn at_left(painter: &egui::Painter, at: Pos2, text: impl ToString, p: &Palette) 
     painter.text(at, Align2::RIGHT_CENTER, text, FontId::proportional(11.5), p.text_tertiary);
 }
 /// The plot's own rectangle inside `rect`, with the minutes under it.
-fn frame(painter: &egui::Painter, rect: Rect, first: u32, end: u32, gates: u32, p: &Palette) -> (Rect, impl Fn(u32) -> f32) {
+pub(super) fn frame(painter: &egui::Painter, rect: Rect, first: u32, end: u32, gates: u32, p: &Palette) -> (Rect, impl Fn(u32) -> f32) {
     let plot = Rect::from_min_max(rect.min + Vec2::new(44.0, 8.0), rect.max - Vec2::new(10.0, 22.0));
     let (from, long) = (first as f32, (end.max(first + 1) - first) as f32);
     let x = move |tick: u32| plot.left() + (tick as f32 - from).clamp(0.0, long) / long * plot.width();
@@ -28,7 +28,7 @@ fn value_at(series: &Series, tick: u32) -> Option<f32> {
     series.values.get((tick.saturating_sub(series.first) / series.every.max(1)) as usize).copied()
 }
 /// What is under the pointer, beside it.
-fn told(ui: &egui::Ui, plot: Rect, at: Pos2, lines: &[(String, Color32)], p: &Palette) {
+pub(super) fn told(ui: &egui::Ui, plot: Rect, at: Pos2, lines: &[(String, Color32)], p: &Palette) {
     let painter = ui.painter();
     let texts: Vec<_> = lines.iter().map(|(text, color)| painter.layout_no_wrap(text.clone(), FontId::proportional(12.5), *color)).collect();
     let size = Vec2::new(texts.iter().map(|t| t.size().x).fold(0.0, f32::max) + 20.0, texts.iter().map(|t| t.size().y + 2.0).sum::<f32>() + 12.0);

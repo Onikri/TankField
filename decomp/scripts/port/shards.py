@@ -186,7 +186,7 @@ def direct(files):
     place = os.path.join(OUT, "direct").replace("\\", "/")
     return '#[cfg(direct)] include!("%s/own.rs");\n#[cfg(direct)] core::arch::global_asm!(include_str!("%s/rest.s"));\n#[cfg(not(direct))] pub static HOTS_OWN: &[u32] = &[];\n' % (place, place)
 
-def generate():
+def generate(kind="play"):
     hand_written()
     listed = {}
     with open(at("auto", "mod.rs"), encoding="utf8") as f:
@@ -233,7 +233,7 @@ def generate():
         first = {"0x%x" % r for r in prefer}
         places = {**PLACES["raw"], **PLACES["auto"], **PLACES["ported"], **{r: p for r, p in PLACES["raw"].items() if r in first}}
         hot = []
-        for name in ("hot.txt", "hot_match.txt"):
+        for name in ("hot.txt", "hot_match.txt") + (("hot_picture.txt",) if kind == "engine" else ()):  # only the client draws
             with open(at("play", name), encoding="utf8") as f:
                 hot += ["0x" + x for l in f if not l.startswith("#") for x in l.split()]
         numbers += typed(sources, list(dict.fromkeys(hot)), places)
@@ -245,7 +245,7 @@ def generate():
     return names
 
 def build(kind, jobs):
-    generate()
+    generate(kind)
     env = dict(os.environ, CARGO_NET_OFFLINE="true", CARGO_TARGET_DIR=os.path.join(PORT, "target-" + ("shards" if kind == "check" else os.environ.get("PLAY_TARGET", "live"))))
     env["RUSTFLAGS"] = "-A warnings" + (" -C link-args=/DYNAMICBASE:NO -C link-args=/FIXED -C link-args=/BASE:0x10000000 -C link-args=/STACK:0x2000000" if kind == "check" else "")
     if kind != "check":  # the places of panics lie in the program: they are to begin with "src", not with this computer's folder (it has a space, so not in RUSTFLAGS)
