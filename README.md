@@ -72,3 +72,9 @@ Tank Field is a fan project for reviewing Heroes of the Storm replays, practicin
 [Сообщить об ошибке / Report an issue](https://github.com/Onikri/TankField/issues/new). Укажите версию игры, карту и шаги для повторения. Please include the game build, battleground and reproduction steps. Avoid posting private information.
 
 Unofficial community project. Not affiliated with Blizzard Entertainment. Game assets are not included in the source distribution.
+
+## Лицензия / License
+
+Собственный код Tank Field распространяется по [лицензии MIT](LICENSE). При распространении копий или существенных частей кода сохраняйте уведомление об авторских правах и текст лицензии. Сторонние компоненты сохраняют свои лицензии, включая [CascLib](docs/CascLib-LICENSE.txt). Лицензия проекта не предоставляет прав на материалы Blizzard.
+
+Tank Field’s original code is available under the [MIT License](LICENSE). Include the copyright and permission notices in all copies or substantial portions of the software. Third-party components retain their own licenses, including [CascLib](docs/CascLib-LICENSE.txt). The project license grants no rights to Blizzard assets.
